@@ -1,0 +1,22 @@
+{
+  "type": "flow",
+  "title": "一次准入决策：从队首到 CONTINUE / NO_TOKEN / UNSCHEDULABLE",
+  "subtitle": "每一步都从三份预算里扣，扣不动就返回结果码，而不是继续试",
+  "width": 1180,
+  "actors": [
+    {"id": "q", "label": "等待队列", "kind": "blue"},
+    {"id": "pol", "label": "SchedulePolicy", "kind": "green"},
+    {"id": "adder", "label": "PrefillAdder", "kind": "accent"},
+    {"id": "store", "label": "KV 池 / 请求行"}
+  ],
+  "steps": [
+    {"from": "q", "to": "pol", "label": "取队首", "note": "按 calc_priority 排好序"},
+    {"from": "pol", "to": "adder", "label": "候选请求"},
+    {"from": "adder", "to": "store", "label": "match_prefix + 查行/槽", "note": "命中前缀先省 token"},
+    {"from": "store", "to": "adder", "label": "可省多少 / 还剩多少", "color": "blue"},
+    {"from": "adder", "to": "adder", "label": "扣预算：rem_input / rem_chunk / 行数"},
+    {"from": "adder", "to": "q", "label": "CONTINUE・NO_TOKEN 留在队列", "color": "green", "dashed": true},
+    {"from": "adder", "to": "q", "label": "UNSCHEDULABLE → abort", "color": "accent", "dashed": true}
+  ],
+  "legend": true
+}

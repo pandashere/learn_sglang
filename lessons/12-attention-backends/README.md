@@ -1,6 +1,6 @@
-# 第 11 章：Attention 后端与算子层
+# 第 12 章：Attention 后端与算子层
 
-第 10 章把 `ForwardBatch` 送进了 `model.forward`。这一章拆开模型里最贵的那一层：
+第 11 章把 `ForwardBatch` 送进了 `model.forward`。这一章拆开模型里最贵的那一层：
 attention。它在 decode 时几乎吃掉全部算力预算，在 prefill 时决定长序列能不能塞进
 显存，而它的实现方式在 2026 年的 SGLang 里已经分裂成三十来个后端。
 
@@ -13,10 +13,10 @@ Blackwell 的 trtllm-gen、AMD 的 aiter、NPU 的 torch_npu）、以及调度�
 
 这一章分两半。前半（§二—§四）讲**后端**：字符串怎么定、实例怎么建、接口长什么样、
 主流实现差在哪。后半：§五 讲**算子层** `python/sglang/kernels/`——如何把 JIT 与 AOT
-两条编译路径统一成"一个 op、多个 backend"；§六 用它解释采样，以及本章与第 12 章的分工。
+两条编译路径统一成"一个 op、多个 backend"；§六 用它解释采样，以及本章与第 13 章的分工。
 
-和第 10 章的分工：第 10 章只关心"这次 forward 走哪条执行体"，把 attention 当黑盒；
-这一章只看盒子里，但**不看** KV 池怎么布局（第 9 章）和采样顺序的语义（第 12 章）。
+和第 11 章的分工：第 11 章只关心"这次 forward 走哪条执行体"，把 attention 当黑盒；
+这一章只看盒子里，但**不看** KV 池怎么布局（第 10 章）和采样顺序的语义（第 13 章）。
 
 ## 本课定位
 
@@ -33,24 +33,24 @@ Blackwell 的 trtllm-gen、AMD 的 aiter、NPU 的 torch_npu）、以及调度�
   数据结构。
 - 解释 `sglang.kernels` 的 JIT 与 AOT 两条路径、`registry` 与 `selector` 的分工，
   以及 Python 侧为什么只 import `ops.<group>`。
-- 指出采样里哪些步骤已经 kernel 化，以及第 12 章接着讲什么。
+- 指出采样里哪些步骤已经 kernel 化，以及第 13 章接着讲什么。
 
 ### 前置知识
 
-- [第 9 章 KV 内存池](../09-kv-memory-pool/README.md)：`token_to_kv_pool` 的布局、
+- [第 10 章 KV 内存池](../10-kv-memory-pool/README.md)：`token_to_kv_pool` 的布局、
   page_size 的含义。本章反复提到"分页 KV 视图"。
-- [第 10 章 ModelRunner 与 ForwardBatch](../10-model-runner/README.md)：
+- [第 11 章 ModelRunner 与 ForwardBatch](../11-model-runner/README.md)：
   `init_attention_backends` 在四阶段里的位置。
 - 知道 paged attention 的基本思路（block table + 按需 gather），以及 MLA 把 K/V
   压成一个 latent 向量的前提。
 
 ### 本章不深入
 
-- KV 池的分配与淘汰 → [第 9 章](../09-kv-memory-pool/README.md)。
-- 采样的温度、top-k/top-p、penalty 顺序 → [第 12 章](../12-sampling/README.md)。
+- KV 池的分配与淘汰 → [第 10 章](../10-kv-memory-pool/README.md)。
+- 采样的温度、top-k/top-p、penalty 顺序 → [第 13 章](../13-sampling/README.md)。
 - 每层 attention 之外的模型结构（QKV 投影、RoPE、MoE）→
-  [第 14 章](../14-model-layers/README.md)。
-- 投机解码的 verify 语义 → [第 15 章](../15-speculative/README.md)。
+  [第 15 章](../15-model-layers/README.md)。
+- 投机解码的 verify 语义 → [第 16 章](../16-speculative/README.md)。
 
 ## 术语先行
 
@@ -91,9 +91,9 @@ attention 在 SGLang 里被切成两层，边界很清楚：
 这条间接让同一个模型能在 prefill 与 decode 用不同后端——`HybridAttnBackend`
 就是干这个的。
 
-![图 11-1 attention 后端：从参数到实例的两段解析](img/fig-1-registry.svg)
+![图 12-1 attention 后端：从参数到实例的两段解析](img/fig-1-registry.svg)
 
-图 11-1 是本章的地图：字符串在两处被定下来——启动期在 `arg_groups/` 里按硬件与
+图 12-1 是本章的地图：字符串在两处被定下来——启动期在 `arg_groups/` 里按硬件与
 架构选默认值并叠加 page_size / dtype 约束；runner 期在 `model_runner_components/`
 里把字符串查表成实例，必要时套 hybrid（prefill/decode 双后端）或 **TBO**
 （two-batch overlap，两批重叠，见第 7 章）包装。
@@ -332,7 +332,7 @@ dtype 与平台则用硬拦截：
 
 ### 2.5 runner 期：字符串 → 实例
 
-到了 `ModelRunner.init_attention_backends`（第 10 章 §3.1），解析分三步。
+到了 `ModelRunner.init_attention_backends`（第 11 章 §3.1），解析分三步。
 
 **① 定字符串。** `resolve_attention_backend_strs` 处理投机 draft：draft 与 target
 在同一个进程里，所以"进程级配置"不够用，后端必须挂在 runner 上。
@@ -425,7 +425,7 @@ class AttentionBackend(ABC):
             )
 ```
 
-`is_extend()` 的语义在第 10 章 §2.1 讲过：投机 verify、draft extend、dLLM 都走
+`is_extend()` 的语义在第 11 章 §2.1 讲过：投机 verify、draft extend、dLLM 都走
 `forward_extend`。所以后端的 `forward_extend` 不只服务 prefill，它还要处理"一次
 吃多个 token 的 verify"——这是很多后端在 extend 里写
 `if forward_mode.is_target_verify()` 分支的原因。
@@ -433,9 +433,9 @@ class AttentionBackend(ABC):
 三个 `forward_*` 签名几乎一样，但 `layer` 不是可选的：head 数、head_dim、scaling、
 sliding window、量化 scale 都在层上，不在 batch 上。
 
-![图 11-2 一次 attention 调用：从层到 kernel 再回到层](img/fig-2-attn-callchain.svg)
+![图 12-2 一次 attention 调用：从层到 kernel 再回到层](img/fig-2-attn-callchain.svg)
 
-图 11-2 把上面两小节串起来：`init_forward_metadata` 每 forward 一次 → 层调
+图 12-2 把上面两小节串起来：`init_forward_metadata` 每 forward 一次 → 层调
 `backend.forward` → 分派到 decode/extend → 先写 KV 再调 kernel → kernel 读整个
 history 的 KV → 返回 `[num_tokens, heads × head_dim]`。
 
@@ -531,7 +531,7 @@ FlashAttention 又是另一种风格：varlen 的 `cu_seqlens_q/k` 与 `page_tab
 
 三类 metadata 的共同点只有一条：**每层都能只读复用**。所以
 `init_forward_metadata` 在 `ModelRunner` 里每 forward 调一次，而不是每层调一次
-（第 10 章 §3.2 的 `_execute_decode` 里，它在 `model.forward` 之前调用一次）。
+（第 11 章 §3.2 的 `_execute_decode` 里，它在 `model.forward` 之前调用一次）。
 
 ## 四、主流后端的差异
 
@@ -563,7 +563,7 @@ FlashAttention 又是另一种风格：varlen 的 `cu_seqlens_q/k` 与 `page_tab
 
 补一个容易忽略的点：`torch_native` 与 `flex_attention` 会把 CUDA graph 关掉——
 选这两个后端时，`cuda_graph_config` 的 decode 与 prefill 都被置为 `disabled`
-（`python/sglang/srt/arg_groups/attention_hook.py:114-160`）。这就是第 10 章说的
+（`python/sglang/srt/arg_groups/attention_hook.py:114-160`）。这就是第 11 章说的
 "图捕获的先决条件之一是后端支持"的具体来源。
 
 ## 五、算子层：`python/sglang/kernels/`
@@ -694,7 +694,7 @@ def argmax(logits: torch.Tensor) -> torch.Tensor:
 JIT/兜底路径处理。这里按"源码原样 + 标注可疑"处理，不当成正常入口讲。
 
 另一类 op 用 `BaseFusedOp` 组织：一个类里每个 backend 一个 `forward_*`，并强制
-一个纯 torch 的 `forward_native` 作为数值参考。第 10 章用到的 `clamp_position`
+一个纯 torch 的 `forward_native` 作为数值参考。第 11 章用到的 `clamp_position`
 就是这种（`python/sglang/kernels/ops/attention/clamp_position.py:39-52`）：
 `priority = (KernelBackend.JIT, KernelBackend.TORCH)`、`forward_native` 是
 `torch.clamp(seq_lens - 1, min=0)`、`forward_jit` 调 JIT 版。注意 `priority` 在这里
@@ -710,11 +710,11 @@ JIT/兜底路径处理。这里按"源码原样 + 标注可疑"处理，不当�
 
 插件通过 entry point 注册 spec，绑定逻辑在 `srt/kernel_plugins/<hw>/binding.py`：
 启动时校验 spec 与解析后的配置，不满足就列出全部原因并停服；满足则替换该模型在
-spec 覆盖的步骤上的 forward，其余步骤仍走模型自己的实现。所以第 10 章 §4.3 里
+spec 覆盖的步骤上的 forward，其余步骤仍走模型自己的实现。所以第 11 章 §4.3 里
 `megakernel_can_run_graph` 会成为 `can_run_graph` 的第一个否决条件——插件没覆盖
 的 batch 形状不能进图。
 
-## 六、采样的算子化，以及与第 12 章的分工
+## 六、采样的算子化，以及与第 13 章的分工
 
 采样是"每个 token 跑一次、每次只处理一小撮数"的典型，所以几乎全部 kernel 化了。
 `Sampler` 里能看到三类调用。
@@ -767,11 +767,11 @@ in-place 复用，省一次 `[bs, vocab]` 的分配（vocab 32k、bs 512 时是 
 绑定，同一请求换个槽位会得不同随机数，破坏可复现性；torch 侧
 `multinomial_with_seed`（`python/sglang/srt/layers/sampler.py:977`）用 (seed, position) 的哈希，与槽位无关。
 
-**和第 12 章的分工。** 这一章只说"哪个 kernel 被调用、走哪条后端、为什么有这个
-分支"；第 12 章讲"这些 kernel 按什么顺序组合、温度与惩罚的数学语义、grammar mask
-如何参与、logprob 怎么回填"。一句话：**本章管实现位置，第 12 章管语义顺序。**
+**和第 13 章的分工。** 这一章只说"哪个 kernel 被调用、走哪条后端、为什么有这个
+分支"；第 13 章讲"这些 kernel 按什么顺序组合、温度与惩罚的数学语义、grammar mask
+如何参与、logprob 怎么回填"。一句话：**本章管实现位置，第 13 章管语义顺序。**
 比如"top-p 必须在 top-k 重归一化之前"这类规则，本章只引用它作为分支存在的原因，
-完整推导在 [第 12 章](../12-sampling/README.md)。
+完整推导在 [第 13 章](../13-sampling/README.md)。
 
 ## 七、边界与错误路径
 
@@ -915,11 +915,11 @@ MLA 模型下建 `FlashInferMLAAttnBackend`，MHA 下建 `FlashInferAttnBackend`
 
 ## 延伸阅读
 
-- [第 9 章 KV 内存池](../09-kv-memory-pool/README.md)：page_size 与池布局。
-- [第 10 章 ModelRunner 与 ForwardBatch](../10-model-runner/README.md)：
+- [第 10 章 KV 内存池](../10-kv-memory-pool/README.md)：page_size 与池布局。
+- [第 11 章 ModelRunner 与 ForwardBatch](../11-model-runner/README.md)：
   `init_attention_backends` 的四阶段位置，`can_run_graph` 与后端的关系。
-- [第 12 章 采样与输出](../12-sampling/README.md)：本章 §六 的下半段。
-- [第 15 章 投机解码](../15-speculative/README.md)：`TARGET_VERIFY` 为什么走
+- [第 13 章 采样与输出](../13-sampling/README.md)：本章 §六 的下半段。
+- [第 16 章 投机解码](../16-speculative/README.md)：`TARGET_VERIFY` 为什么走
   `forward_extend`、draft 的后端如何被覆盖。
 - `python/sglang/kernels/README.md`：算子命名空间的完整组织约定与算子组归类规则，
   是本章 §五 的原始出处；`python/sglang/kernels/plugin_kernels/README.md` 讲插件契约。

@@ -1,4 +1,4 @@
-# 第 14 章：量化与模型层
+# 第 15 章：量化与模型层
 
 一个 HuggingFace checkpoint 里只有两样东西：`config.json` 里的一行
 `architectures`，和一堆 `*.safetensors` 权重。SGLang 要把这行字符串变成一个
@@ -12,8 +12,8 @@ FP8/INT4 之类的低精度格式落在每张 GPU 上。这条链路由四个部
 多卡上是怎么切的。不读这些，读模型文件时会在 `quant_config=quant_config`
 这种反复出现的参数上卡住，也解释不了"为什么 TP 从 2 改到 4 以后权重形状报错"。
 
-与第 10 章的分工：第 10 章讲 forward 如何被 ModelRunner 驱动，本章只讲
-forward 之前模型对象与权重怎么建出来；attention 后端见第 11 章。
+与第 11 章的分工：第 11 章讲 forward 如何被 ModelRunner 驱动，本章只讲
+forward 之前模型对象与权重怎么建出来；attention 后端见第 12 章。
 
 ## 本课定位
 
@@ -37,20 +37,20 @@ forward 之前模型对象与权重怎么建出来；attention 后端见第 11 �
 
 - [第 5 章 启动参数](../05-server-args/README.md)：`ModelConfig`、
   `LoadConfig` 从哪里来。
-- [第 9 章 KV cache 与内存池](../09-kv-memory-pool/README.md)：本章只提
+- [第 10 章 KV cache 与内存池](../10-kv-memory-pool/README.md)：本章只提
   `token_to_kv_pool_allocator` 与权重的区别，细节在前一章。
-- [第 10 章 ModelRunner](../10-model-runner/README.md)：`load_model()` 的调用者。
-- [第 13 章 分布式并行](../13-distributed/README.md)：`tp_size`、`tp_rank`、
+- [第 11 章 ModelRunner](../11-model-runner/README.md)：`load_model()` 的调用者。
+- [第 14 章 分布式并行](../14-distributed/README.md)：`tp_size`、`tp_rank`、
   `moe_tp_size`、`moe_ep_size` 的定义。
 
 ### 本章不深入
 
 - attention 后端如何选 kernel、如何写 KV cache：见
-  [第 11 章](../11-attention-backends/README.md)。
-- 采样与 logits 处理：见 [第 12 章](../12-sampling/README.md)。
+  [第 12 章](../12-attention-backends/README.md)。
+- 采样与 logits 处理：见 [第 13 章](../13-sampling/README.md)。
 - MoE 各 runner 后端（Triton、DeepGEMM、FlashInfer）的 kernel 细节与 EPLB
-  负载均衡：见 [第 13 章](../13-distributed/README.md)。
-- 多模态 encoder 与 LoRA 适配器：见 [第 17 章](../17-multimodal-lora/README.md)。
+  负载均衡：见 [第 14 章](../14-distributed/README.md)。
+- 多模态 encoder 与 LoRA 适配器：见 [第 18 章](../18-multimodal-lora/README.md)。
 
 ## 术语先行
 
@@ -79,18 +79,18 @@ forward 之前模型对象与权重怎么建出来；attention 后端见第 11 �
 量化配置，再在目标 device 上 `_initialize_model()`，最后把 checkpoint 的权重
 迭代出来灌进模型。
 
-图 14-1 把四层关系画在一起：checkpoint 的架构名进入 `ModelRegistry`，
+图 15-1 把四层关系画在一起：checkpoint 的架构名进入 `ModelRegistry`，
 `quantization_config` 进入 `QUANTIZATION_METHODS`，两条线在
 `LlamaForCausalLM(config, quant_config=...)` 汇合，之后 `quant_config` 被逐层
 传下去，每个线性层向自己的量化方法要参数与 GEMM。
 
-![图 14-1 模型层与量化层的层次关系](img/fig-1-arch.svg)
+![图 15-1 模型层与量化层的层次关系](img/fig-1-arch.svg)
 
-图 14-1 模型层与量化层的层次关系。
+图 15-1 模型层与量化层的层次关系。
 
 这个模块负责：架构名解析、模块树搭建、每卡权重形状、权重的加载与后处理、
-量化方法的选择与调用。它不负责：KV cache 的分配（第 9 章）、batch 的拼装
-（第 7 章）、kernel 的自动调优（第 11 章）。换句话说，模型层决定"参数长什么
+量化方法的选择与调用。它不负责：KV cache 的分配（第 10 章）、batch 的拼装
+（第 7 章）、kernel 的自动调优（第 12 章）。换句话说，模型层决定"参数长什么
 样、放在哪张卡上"，不决定"一次 forward 处理哪些 token"。
 
 ## 二、关键数据结构
@@ -416,9 +416,9 @@ self.quant_method.create_weights(
 `DefaultModelLoader` 从 safetensors 迭代 `(name, tensor)`，交给
 `model.load_weights(weights)`。
 
-![图 14-2 权重从 checkpoint 到 GPU 的旅程](img/fig-2-load.svg)
+![图 15-2 权重从 checkpoint 到 GPU 的旅程](img/fig-2-load.svg)
 
-图 14-2 权重从 checkpoint 加载、按 TP 切分、量化并常驻 GPU 的过程。
+图 15-2 权重从 checkpoint 加载、按 TP 切分、量化并常驻 GPU 的过程。
 
 `python/sglang/srt/model_loader/loader.py:1101-1119`：
 

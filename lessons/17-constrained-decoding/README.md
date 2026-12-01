@@ -1,4 +1,4 @@
-# 第 16 章：约束解码与输出解析
+# 第 17 章：约束解码与输出解析
 
 一个带 `response_format={"type": "json_object"}` 的请求，和普通请求走同一条调度、
 同一次 forward、同一个 `Sampler`。区别只有两处：**logits 在 softmax 之前被一张掩码
@@ -16,7 +16,7 @@ content / tool_calls；流式下遇到半个标签、半个 JSON 时，代码靠
 `Sampler` 里找不到 mask 的构建代码（它在 `sampling/grammar_mask.py`）；把
 `sampling_mask.py` 误当成约束掩码——那是另一个特性。
 
-本章与[第 12 章 采样](../12-sampling/README.md)的分工：第 12 章讲 top-k/top-p/
+本章与[第 13 章 采样](../13-sampling/README.md)的分工：第 13 章讲 top-k/top-p/
 min-p、temperature、logprob 的完整流水线；本章只讲这条流水线里**多出来的 grammar
 阶段**插在哪，以及它前后两个阶段（penalty、logit_bias）为什么是现在这个顺序。
 
@@ -39,7 +39,7 @@ min-p、temperature、logprob 的完整流水线；本章只讲这条流水线�
 
 ### 前置知识
 
-- [第 12 章 采样](../12-sampling/README.md)：`SamplingBatchInfo`、`Sampler`、
+- [第 13 章 采样](../13-sampling/README.md)：`SamplingBatchInfo`、`Sampler`、
   temperature/softmax/top-k 的顺序。
 - [第 7 章 调度器](../07-scheduler/README.md)：`get_new_batch_prefill` 与
   `process_batch_result_decode` 的位置。
@@ -54,14 +54,14 @@ min-p、temperature、logprob 的完整流水线；本章只讲这条流水线�
 - DP：复制整份模型，各跑各的请求。
 - 集合通信是"全员到齐"的屏障：一个 rank 多等或少等就会错位。
 - 本章的两次对齐：编译就绪集合（all_gather 取交集）、采样 token（all_reduce MIN）。
-- 细节见 [第 13 章 分布式](../13-distributed/README.md)。
+- 细节见 [第 14 章 分布式](../14-distributed/README.md)。
 
 ### 本章不深入
 
-- top-k/top-p/min-p 的具体 kernel 与 logprob 计算，留给第 12 章。
-- TP/PP 通信组的建立，留给[第 13 章 分布式](../13-distributed/README.md)。
+- top-k/top-p/min-p 的具体 kernel 与 logprob 计算，留给第 13 章。
+- TP/PP 通信组的建立，留给[第 14 章 分布式](../14-distributed/README.md)。
 - 各模型 chat template 里 `<think>` 标签的实际拼法，留给第 6 章。
-- 投机解码的草稿树结构，留给[第 15 章 投机解码](../15-speculative/README.md)；
+- 投机解码的草稿树结构，留给[第 16 章 投机解码](../16-speculative/README.md)；
   本章只讲 grammar 在 verify 阶段如何对整棵树建 mask。
 
 ## 术语先行
@@ -92,11 +92,11 @@ min-p、temperature、logprob 的完整流水线；本章只讲这条流水线�
    `FunctionCallParser` 把普通文本里的工具调用解析成 `ToolCallItem`。这两步不参与
    采样，只影响返回给客户端的 JSON 形状。
 
-图 16-1 把这三段与它们依赖的后端画在一起。
+图 17-1 把这三段与它们依赖的后端画在一起。
 
-![图 16-1 约束解码的两层结构：编译后端与输出解析](img/fig-1-layers.svg)
+![图 17-1 约束解码的两层结构：编译后端与输出解析](img/fig-1-layers.svg)
 
-图 16-1 约束解码的两层结构：编译后端与输出解析。
+图 17-1 约束解码的两层结构：编译后端与输出解析。
 
 **它不负责什么**：不校验"业务语义"（`{"type":"object"}` 只保证语法是对象）；不改
 模型权重与 attention；不保证"模型本来想说的内容"能出来——约束越紧，被迫改写的
@@ -174,12 +174,12 @@ class GrammarMask(NamedTuple):
 
 ## 三、主流程逐步拆解
 
-图 16-2 把一步约束解码的动作按时间顺序串起来：编译只发生一次，之后每一步都是
+图 17-2 把一步约束解码的动作按时间顺序串起来：编译只发生一次，之后每一步都是
 "建 mask → 采样 → FSM 推进"。
 
-![图 16-2 一步约束解码：从 schema 到 mask 再到 FSM 推进](img/fig-2-loop.svg)
+![图 17-2 一步约束解码：从 schema 到 mask 再到 FSM 推进](img/fig-2-loop.svg)
 
-图 16-2 一步约束解码：从 schema 到 mask 再到 FSM 推进。
+图 17-2 一步约束解码：从 schema 到 mask 再到 FSM 推进。
 
 以下片段均为源码节选：省略与合并处用 `...` 或 `# ...` 标出，变量名与调用顺序
 保持原样；坐标给出的是被引用函数的行号范围。
@@ -539,14 +539,14 @@ outlines 的 mask 是 bool 张量，True 表示禁止：
 `-inf` 经过 exp 一定是 0。outlines 的 `masked_fill_` 与 llguidance/xgrammar 的
 `apply_token_bitmask_inplace` 都写 `-inf`。
 
-### 5.3 与第 12 章的顺序关系
+### 5.3 与第 13 章的顺序关系
 
 补上 grammar 后，完整顺序是：
 
 `penalty → grammar mask → logit_bias → watermark → custom logit processor
 → sanitize → sampler (temperature + softmax + top-k/top-p/min-p) → commit`
 
-第 12 章讲后半段的数学与 kernel；本章只多一个阶段，但它要求 mask 在"上一步 token
+第 13 章讲后半段的数学与 kernel；本章只多一个阶段，但它要求 mask 在"上一步 token
 被接受"之后构建（§3.6），且 dtype/极性由后端决定（§4）。采样器本身不知道 grammar
 的存在，只看到一份被改过的 logits。
 
@@ -764,8 +764,8 @@ chunk。条件里的 `token != current_text` 意味着已经收全 `<think>` 时
 | 5 | `{"name":` | 值开始，类型 string | 空白、`"` | 数字、`true`、`null` |
 | 6 | `{"name":"` | 字符串内容 | 任意普通字符、转义 `\` | 裸 `"`、控制字符 |
 | 7 | `{"name":"x` | 字符串继续或结束 | 任意普通字符、`"` | 控制字符；裸 `"` 此时是结束符 |
-| 8 | `{"name":"x"` | 值结束，期待 `,` 或 `}` | 空白、`,`、`}` | 字母 |
-| 9 | `{"name":"x"}` | 对象结束；顶层可终止 | 空白、EOS | 任何非空白 token |
+| 9 | `{"name":"x"` | 值结束，期待 `,` 或 `}` | 空白、`,`、`}` | 字母 |
+| 10 | `{"name":"x"}` | 对象结束；顶层可终止 | 空白、EOS | 任何非空白 token |
 
 几个要点：
 
@@ -896,5 +896,5 @@ chunk。条件里的 `token != current_text` 意味着已经收全 `<think>` 时
 - xgrammar 的 `GrammarCompiler` / `GrammarMatcher`、llguidance 的 `LLMatcher` 与
   `fill_next_token_bitmask_par`、outlines 的 `RegexGuide`：三者接口差异已在第四节
   按 SGLang 的封装层说明。
-- 回到[第 12 章](../12-sampling/README.md)看 `_sample_from_probs` 的 top-k/top-p
+- 回到[第 13 章](../13-sampling/README.md)看 `_sample_from_probs` 的 top-k/top-p
   实现，理解为什么 mask 的位置会改变核采样的候选集。

@@ -105,7 +105,7 @@ python/sglang/
 - **`mem_cache/` 231 个文件**排第二：核心只有 `radix_cache.py`、`unified_radix_cache.py`、
   `memory_pool.py` + `allocator/`，其余是变体（SWA、DeepSeek、HiCache）。
 - **`models/` 355 个文件**是模型实现，靠 `models/registry.py` 反查，不要按目录名猜。
-- **`speculative/`** 先读 `eagle_worker_v2.py` 的 `forward`（第 15 章），其余是变体。
+- **`speculative/`** 先读 `eagle_worker_v2.py` 的 `forward`（第 16 章），其余是变体。
 - **`hardware_backend/`** 是厂商差异的隔离层，主线只需知道它存在，不必读。
 
 ## 四、Rust 组件：两块，边界不同
@@ -131,7 +131,7 @@ prefill 组与 decode 组。router 根据负载报告、KV 事件、会话绑定
 `register_tree_core_backend("rust", …)` 注册成名为 `rust` 的 tree-core 后端；
 统一缓存在初始化时按配置从注册表里选后端（`rust` 或 `python`）。
 
-这就是为什么第 8 章会同时出现 Python 版 `RadixCache` 与 Rust tree core：**算法在
+这就是为什么第 9 章会同时出现 Python 版 `RadixCache` 与 Rust tree core：**算法在
 Python 里讲，热点结构在 Rust 里跑**。课程只读 Python 侧接口，Rust 内部不展开。
 
 ## 五、构建与安装
@@ -176,7 +176,7 @@ cd python && pip install -e ".[all]"    # 很重：会编译 kernel 与 Rust
 | 一次请求怎么进来 | `srt/entrypoints/http_server.py` → `srt/entrypoints/openai/` | 第 3、4 章 |
 | 请求怎么被分词与投递 | `srt/managers/tokenizer_manager.py:628`（`class TokenizerManager`） | 第 6 章 |
 | 一次调度步怎么发生 | `srt/managers/scheduler.py:516`（`class Scheduler`）→ `:2249` / `:2286`（两条事件循环） | 第 7 章 |
-| 一次 forward 怎么执行 | `srt/model_executor/model_runner.py:1990`（`forward`） | 第 10 章 |
+| 一次 forward 怎么执行 | `srt/model_executor/model_runner.py:1990`（`forward`） | 第 11 章 |
 
 读一个类之前先做两步：`grep -n "^class"` 确认定义，再 `grep -rn "<类名>("` 找
 调用者。第二步通常信息量更大。

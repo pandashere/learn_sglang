@@ -1,6 +1,6 @@
-# 第 9 章：KV 内存池与分配
+# 第 10 章：KV 内存池与分配
 
-第 8 章的树里存的是"某段 token 用到了哪些 slot 号"。这一章回答那些 slot 号**从哪来、落在哪
+第 9 章的树里存的是"某段 token 用到了哪些 slot 号"。这一章回答那些 slot 号**从哪来、落在哪
 块显存、什么时候还回去**。
 
 具体分三层。第一层是**请求表**（`ReqToTokenPool`）：一行一个请求，第 `i` 列是这个请求第 `i`
@@ -9,9 +9,9 @@
 把它们收回来。第三层是**KV 池**（`TokenToKVPool` 家族）：真正占显存的张量，每层一对 K/V
 缓冲，第 `loc` 行对应 slot `loc`。
 
-不读这章会卡在四个地方。第 8 章里 `free_segment` 为什么要求 `start_pos` 页对齐、树淘汰时为什么
+不读这章会卡在四个地方。第 9 章里 `free_segment` 为什么要求 `start_pos` 页对齐、树淘汰时为什么
 能"整段释放"；第 7 章调度器为什么要提前算 `available_size`、为什么要抢占（retraction）；
-第 10 章 `ForwardBatch.out_cache_loc` 是怎么被 attention 后端消费的；第 18 章 HiCache 从主机
+第 11 章 `ForwardBatch.out_cache_loc` 是怎么被 attention 后端消费的；第 19 章 HiCache 从主机
 搬数据时 `get_cpu_copy` / `load_cpu_copy` 操作的是什么。
 
 和上一章的分工：上一章讲"谁在用 slot"，这一章讲"slot 是什么"。和下一章的分工：这一章只讲到
@@ -35,7 +35,7 @@
 
 - [第 7 章 调度器](../07-scheduler/README.md)：`ScheduleBatch`、`prefix_lens`、`alloc_for_extend`
   的调用时机、抢占。
-- [第 8 章 RadixAttention 与前缀缓存](../08-radix-cache/README.md)：`value` 是 slot 号、
+- [第 9 章 RadixAttention 与前缀缓存](../09-radix-cache/README.md)：`value` 是 slot 号、
   `lock_ref`、`evictable_leaves`。本章会反复引用这些概念。
 - PyTorch 张量的 `shape` / `stride` / `data_ptr` 与 `int64` 索引的基本用法。
 
@@ -43,7 +43,7 @@
 
 - attention kernel 如何消费 `req_to_token` 与 `k_buffer`：第 10、11 章。
 - 抢占（retraction）的调度策略：第 7 章。
-- HiCache 的主机池、L3 存储、`load_back`：第 18 章；本章只点名接口。
+- HiCache 的主机池、L3 存储、`load_back`：第 19 章；本章只点名接口。
 - 量化 KV（FP4/FP8/MXFP8）的 buffer 布局与 scale：第 11、14 章；本章只在 `store_dtype` 处
   提一句。
 
@@ -62,13 +62,13 @@
 
 ## 一、模块总览：三类池各管什么
 
-图 9-1 是这一章的地图，从上到下四层：索引（请求表）、分配器（页级空闲表 + 展开出的 slot 号）、
+图 10-1 是这一章的地图，从上到下四层：索引（请求表）、分配器（页级空闲表 + 展开出的 slot 号）、
 显存（每层一份 K/V 缓冲）、以及由它们推出来的"每 token 字节数"。前三层之间只有一种数据在流动：
 **slot 号**；最底下那层把"H × D × itemsize"乘成一个 token 的 KV 字节数。
 
-![图 9-1 KV 内存池的三层布局与每 token 字节链](img/fig-1-layout.svg)
+![图 10-1 KV 内存池的三层布局与每 token 字节链](img/fig-1-layout.svg)
 
-图 9-1 KV 内存池的三层布局与每 token 字节链
+图 10-1 KV 内存池的三层布局与每 token 字节链
 
 - **请求表不存 KV**。它是 `int32`，形状 `(rows, row_width)`，所以**一行 = 4 B × `row_width`**：
   4k 上下文一行 16 KB，32k 上下文一行 128 KB，128k 上下文一行 512 KB。它是 attention 与池子之间
@@ -78,26 +78,26 @@
 - **池不关心请求**。它只知道 `k_buffer[layer][loc]`，`loc` 从哪来、属于谁，它一律不问。
 
 "三层各自只认编号"带来一个直接好处：**前缀共享几乎是免费的**——两个请求的行里写同样的 slot
-号即可，池子与分配器都不需要知道这件事（第 8 章的 `checkpoint` 做的就是这个）。
+号即可，池子与分配器都不需要知道这件事（第 9 章的 `checkpoint` 做的就是这个）。
 
 一个请求的 row 在 `alloc_for_extend` 里分配、在 `release_kv_cache` 里还（§三 第 3、5 步）；池里
 的 slot 则由分配器在"树松手"之后回收。
 
-图 9-2 是一次完整的分配 → 写入 → 释放 → 复用。注意第 4、5 步之间：`checkpoint` 把 slot 交给树
+图 10-2 是一次完整的分配 → 写入 → 释放 → 复用。注意第 4、5 步之间：`checkpoint` 把 slot 交给树
 之后，**只有"这段已被同批请求插入"时**请求自己那份重复的才退回，正常路径第 5 步为空；树持有的
 那份则等淘汰或请求退出才退。`alloc_for_extend` 只为 `extend_num_tokens` 分配
 （`python/sglang/srt/mem_cache/allocation.py:425-433`），命中前缀的 slot 不重新分配。
 
-![图 9-2 一次分配 → 写入 → 释放 → 复用](img/fig-2-alloc-flow.svg)
+![图 10-2 一次分配 → 写入 → 释放 → 复用](img/fig-2-alloc-flow.svg)
 
-图 9-2 一次分配 → 写入 → 释放 → 复用
+图 10-2 一次分配 → 写入 → 释放 → 复用
 
-图 9-3 把 `out_cache_loc` 到显存偏移的换算链画成四层。关键在第二层：**`page_id` 只活在分配器
+图 10-3 把 `out_cache_loc` 到显存偏移的换算链画成四层。关键在第二层：**`page_id` 只活在分配器
 里**，一旦变成 `out_cache_loc` 就已经是展开后的 slot 号，池子只看 slot 号。
 
-![图 9-3 out_cache_loc 到显存偏移的换算链](img/fig-3-addressing.svg)
+![图 10-3 out_cache_loc 到显存偏移的换算链](img/fig-3-addressing.svg)
 
-图 9-3 out_cache_loc 到显存偏移的换算链
+图 10-3 out_cache_loc 到显存偏移的换算链
 
 ## 二、关键数据结构
 
@@ -418,9 +418,9 @@ MLA（multi-head latent attention）把 K/V 压成一个潜在向量，池的形
         return out_indices
 ```
 
-`out_pages[:, None] * page_size + arange(page_size)` 就是图 9-3 的第二层：每个页号展开成
+`out_pages[:, None] * page_size + arange(page_size)` 就是图 10-3 的第二层：每个页号展开成
 `page_size` 个连续 slot 号，再 `reshape(-1)` 摊平。所以 `out_cache_loc` 是一维 `int64` 张量，
-元素是 slot 号，**连续的页给出的 slot 号也连续**——这正是第 8 章"树节点 value 是页对齐连续段"
+元素是 slot 号，**连续的页给出的 slot 号也连续**——这正是第 9 章"树节点 value 是页对齐连续段"
 的前提。
 
 释放侧要严格得多。
@@ -637,7 +637,7 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
 分配结果写进请求表。这一步同样分两条路，非 Triton 后端的回退分支最能说明语义。
 
 `write_cache_indices`（`allocation.py:71-121`）把一行分成两段写：`[0, prefix_len)` 来自**树的
-命中索引**（`prefix_tensors[i]`），`[prefix_len, seq_len)` 来自**本次新分配的 slot**。第 8 章说的
+命中索引**（`prefix_tensors[i]`），`[prefix_len, seq_len)` 来自**本次新分配的 slot**。第 9 章说的
 "前缀共享落到请求行上"就是这两行 `write`；Triton 后端另有一条融合写法，语义相同。
 
 ### 第 4 步：写入 KV
@@ -678,7 +678,7 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
 了原地（与 §2.2 的推导一致）。**`alt_stream`** 让 KV 写入落在与 attention 不同的 stream 上，
 写与算是可以重叠的；代价是同步点要显式管理。
 
-图 9-3 的第三、四层就是这一步：`loc` 是行号，行内偏移 = `loc × (H × D) × itemsize`（K）与
+图 10-3 的第三、四层就是这一步：`loc` 是行号，行内偏移 = `loc × (H × D) × itemsize`（K）与
 `loc × (H × D_v) × itemsize`（V），每层各一份。所以一个 token 的 KV 在显存里**不是连续的**——
 它分散在 `layer_num` 个分配里，这也是"取一个请求的 KV"要用 `get_cpu_copy` 遍历每层的原因。
 
@@ -702,7 +702,7 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
 即：从 `req.kv` 取出这一行的 `[start:end)` 切片，连同 `start` 一起交给
 `allocator.free_segment(row_slice, start_pos=start)`。
 
-树侧的释放发生在 `evict`：`allocator.free_segment(x.value, start_pos=0)`（第 8 章 §三 第 5 步）。
+树侧的释放发生在 `evict`：`allocator.free_segment(x.value, start_pos=0)`（第 9 章 §三 第 5 步）。
 两处释放互斥：一个 slot 要么在请求行里被释放，要么在树淘汰时被释放，不会两边都放——因为
 `checkpoint` 兑现时会把行里的 slot 换成树的 slot（同值），并把左端推进到
 `cache_protected_len`。
@@ -739,12 +739,12 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
    `num_pages - 1`。
 2. **释放必须页对齐**。`free` 的 `unique(idx // ps)` 整页释放，`free_segment` 用断言挡住非对齐
    起点；错误的对齐会静默释放别人还在用的 slot，这是本章最危险的一类 bug。
-3. **请求行里出现"半页"**：`prefix_len` 不必是页的整数倍（第 8 章 §4.2），于是 `[0, prefix_len)`
+3. **请求行里出现"半页"**：`prefix_len` 不必是页的整数倍（第 9 章 §4.2），于是 `[0, prefix_len)`
    与 `[prefix_len, seq_len)` 可能落在同一页；`free_kv_row` 的 `coalesce_ranges` 就是为此准备的。
 
 ### 4.3 `page_size` 的三种角色
 
-同一个数在三处被当不同的东西用（第 8 章 §4.1 从树那边提过）：
+同一个数在三处被当不同的东西用（第 9 章 §4.1 从树那边提过）：
 
 | 角色 | 谁在用 | 取值 / 落点 |
 |---|---|---|
@@ -753,7 +753,7 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
 | 释放对齐单位 | `free_segment` 的 `start_pos` 断言 | 同上；DCP 下乘 `cp_size`，`base.py:389-399` |
 
 默认值来自 `_page_size_default`（`python/sglang/srt/arg_groups/overrides.py:1717-1739`）：除 MUSA
-与"HIP + `vectorized_5d`"两种情形（各取 64）外都是 **1**；MLA/MHA 后端还会反向强制（第 11 章）。
+与"HIP + `vectorized_5d`"两种情形（各取 64）外都是 **1**；MLA/MHA 后端还会反向强制（第 12 章）。
 
 ### 4.4 为什么"分配器不记录归属"
 
@@ -794,17 +794,17 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
   buffer 形状与 `scale` 缓冲不同，`cell_size` 计算也跟着走不同分支。
 - **`NoOpMHATokenToKVPool`**（`memory_pool.py:3686`）：`--prefill-only-disable-kv-cache` 的空池。
 - **unified pool / `kv/alloc/chain.py`**：把多个子池放进一块共享内存，用虚拟 id 与物理 id 的
-  两级映射；它把 `pools_share_memory` 置真，让树可以按"整份需求"回收（第 8 章 §4.5）。
+  两级映射；它把 `pools_share_memory` 置真，让树可以按"整份需求"回收（第 9 章 §4.5）。
 
 这些变体共享同一组语义：**slot 号是唯一货币，页是唯一释放单位，0 号永不用**。读懂基线实现，
 变体只是换了形状与映射。
 
-### 4.7 HiCache 的接口（细节留第 18 章）
+### 4.7 HiCache 的接口（细节留第 19 章）
 
 池对主机层只暴露三个入口：`get_cpu_copy(indices)`（D2H）、`load_cpu_copy(cpu, indices)`（H2D）、
 `get_contiguous_buf_infos()`（把每层 buffer 的 `data_ptr` / 长度 / 每项字节数交给传输引擎）。
 分配器侧对应的入口是 `allocator.get_cpu_copy` / `load_cpu_copy`，它们只是转发给池。谁在什么时候
-调、主机池怎么定容、L3 怎么接——第 18 章。
+调、主机池怎么定容、L3 怎么接——第 19 章。
 
 ## 五、边界、并发与错误路径
 
@@ -945,5 +945,5 @@ K 的行内偏移 = `slot × H × D × itemsize = 24 × 8 × 128 × 2 B = 49 152
   `kv_vmm_backing.py` 那类"post-capture VA 预留"的做法。
 - 源码里的 TODO：`allocation.py` 中 `write_cache_indices` 的
   `TODO: some tensors can be reused for ForwardBatchInfo`——批元数据的复用尚未做完。
-- 相邻章节：[第 8 章 RadixAttention 与前缀缓存](../08-radix-cache/README.md)（谁在用 slot）、
-  [第 10 章 模型执行](../10-model-runner/README.md)（`out_cache_loc` 的消费方）。
+- 相邻章节：[第 9 章 RadixAttention 与前缀缓存](../09-radix-cache/README.md)（谁在用 slot）、
+  [第 11 章 模型执行](../11-model-runner/README.md)（`out_cache_loc` 的消费方）。

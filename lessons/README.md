@@ -31,11 +31,11 @@
 的关系；`sgl-router/` 与 `rust/` 为什么存在；`test/`、`benchmark/`、`docs/`
 的角色；构建与安装链。**图 2 张。**
 
-### 2. [架构亮点：三段式运行时、RadixAttention 与零开销调度](02-architecture-highlights/README.md)
+### 2. [架构亮点：三段式运行时、RadixAttention 与重叠调度](02-architecture-highlights/README.md)
 
 为什么拆 TokenizerManager / Scheduler / DetokenizerManager；RadixAttention 解决
-什么；overlap scheduling 如何在 CPU 调度与 GPU 执行之间重叠；CUDA Graph 与
-零开销 batch 各优化掉哪一段；Rust router 在部署里的位置。**图 3 张，其中
+什么；overlap scheduling 如何在 CPU 调度与 GPU 执行之间重叠；CUDA Graph 与前缀共享
+各优化掉哪一段；Rust router 在部署里的位置。**图 3 张，其中
 1 张数据流动画。**
 
 ### 3. [一次请求的完整旅程（端到端时序）](03-request-lifecycle/README.md)
@@ -64,82 +64,88 @@ ZMQ 投递、调度、forward、采样、detokenize、回包。只给主干与�
 
 ## 第三部分 · 调度与缓存
 
-### 7. [调度器：连续批处理、chunked prefill 与 overlap](07-scheduler/README.md)
+### 7. [调度器：事件循环、batch 生命周期与 overlap](07-scheduler/README.md)
 
 `event_loop_overlap` / `event_loop_normal` 两条主循环；`ScheduleBatch` 的生命
 周期；prefill/decode 混排；chunked prefill；`schedule_policy` 的优先级与抢占。
 **核心动画图：一个 batch 如何被调度、执行、回收。**
 
-### 8. [RadixAttention 与前缀缓存](08-radix-cache/README.md)
+### 8. [调度策略：预算、chunked prefill 与抢占](08-scheduler-policy/README.md)
+
+三份预算如何同时约束一次准入；`AddReqResult` 的四种返回；策略枚举（lpm /
+shortest-prefill-first / fcfs / lof…）；优先级抢占与 KV 不足撤回；回滚状态；
+一个可对账的 chunked prefill 算例。**图 2 张（1 张动画）。**
+
+### 9. [RadixAttention 与前缀缓存](09-radix-cache/README.md)
 
 `RadixKey` / `TreeNode` / `RadixCache` 的结构；match/insert/evict/lock_ref 的
 不变量；页面化 radix cache 与 SWA 变体；命中率与淘汰策略。**Radix tree 示意图
 必须是图，不是字符画。**
 
-### 9. [KV 内存池与分配](09-kv-memory-pool/README.md)
+### 10. [KV 内存池与分配](10-kv-memory-pool/README.md)
 
 `ReqToTokenPool`、`TokenToKVPool` / `MHATokenToKVPool` 等池的布局；
 `allocator/` 的分配与回收；page size；显存容量怎么定；与 radix cache 的引用
 关系。**核心动画图：一次分配/释放如何改 memory pool 与 radix tree。**
 
-### 10. [模型执行：ModelRunner 与 ForwardBatch](10-model-runner/README.md)
+### 11. [模型执行：ModelRunner 与 ForwardBatch](11-model-runner/README.md)
 
 `ModelRunner.forward` 的输入组装；`ForwardBatch` 的字段；`ForwardMode` 的
 分派；CUDA Graph runner 的捕获与复用；TP 下的通信点。
 
 ## 第四部分 · 算子与模型
 
-### 11. [Attention 后端与算子层](11-attention-backends/README.md)
+### 12. [Attention 后端与算子层](12-attention-backends/README.md)
 
 `layers/attention/` 的 backend 注册与选择；FlashInfer/FA/Triton/MLA 的差异；
 `python/sglang/kernels/` 的 JIT 与 AOT 两套路径；`layers/sampler.py` 的算子化
 采样。**一张"后端 × 能力"表 + 一张 kernel 调用链动画。**
 
-### 12. [采样与输出](12-sampling/README.md)
+### 13. [采样与输出](13-sampling/README.md)
 
 `Sampler` 的 logits 处理顺序；top-k/top-p/min-p/penalties/logit_bias；
 `grammar_mask`；`DetokenizerManager` 的增量解码与 stop 判定；流式 chunk 的边界。
 
-### 13. [分布式并行](13-distributed/README.md)
+### 14. [分布式并行](14-distributed/README.md)
 
 `tp_worker` 的 rank 角色；`parallel_state` 的 TP/PP/DP/EP 组；all-reduce 与
 all-gather 在 forward 里的位置；EPLB/弹性 EP 的目标。
 
-### 14. [量化与模型层](14-model-layers/README.md)
+### 15. [量化与模型层](15-model-layers/README.md)
 
 `models/registry.py` 的注册机制；模型 `__init__` 约定；`layers/linear.py` 与
 `quantization/` 的分派；MoE 层；权重加载。
 
 ## 第五部分 · 高级特性
 
-### 15. [投机解码](15-speculative/README.md)
+### 16. [投机解码](16-speculative/README.md)
 
 EAGLE / draft model / n-gram / DFlash 的工作方式；草稿与验证的 token 账本；
 接受率与自适应参数；与调度器的交互。
 
-### 16. [约束解码与输出解析](16-constrained-decoding/README.md)
+### 17. [约束解码与输出解析](17-constrained-decoding/README.md)
 
 `grammar_manager.py` 的编译与推进；llguidance / outlines 后端；`sampling_mask`；
 `parser/` 与 `function_call/` 的解析链。
 
-### 17. [多模态与 LoRA](17-multimodal-lora/README.md)
+### 18. [多模态与 LoRA](18-multimodal-lora/README.md)
 
 多模态输入处理链（processor → embedding → forward）；encoder 的独立执行；
 LoRA 的加载、缓存与 batch 内多适配器。
 
 ## 第六部分 · 部署与工程
 
-### 18. [分离式 P/D 与 HiCache](18-disaggregation-hicache/README.md)
+### 19. [分离式 P/D 与 HiCache](19-disaggregation-hicache/README.md)
 
 P/D 分离的请求流与 KV 传输；`connector/` 的抽象；HiCache 的 host/disk 分层
 存储；与 RadixAttention 的关系。
 
-### 19. [可观测性与性能](19-observability/README.md)
+### 20. [可观测性与性能](20-observability/README.md)
 
 指标定义（TTFT/TPOT/ITL、cache hit、running/waiting）；`observability/` 的
 采集点；`benchmark/` 的用法；profiler 与常见瓶颈的定位。
 
-### 20. [工程实践：测试、CI 与读 PR](20-engineering/README.md)
+### 21. [工程实践：测试、CI 与读 PR](21-engineering/README.md)
 
 `test/registered/` 的组织；CI 的 shard 与回归；如何读一个 PR、如何加一个
 feature flag；`docs/developer_guide/` 的使用。

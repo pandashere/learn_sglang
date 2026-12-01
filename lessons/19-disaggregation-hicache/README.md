@@ -1,4 +1,4 @@
-# 第 18 章：分离式 P/D 与 HiCache
+# 第 19 章：分离式 P/D 与 HiCache
 
 一个 4k prompt、200 输出的请求，在单实例里走完 prefill 和 decode 只需要一个
 `Scheduler`；在 P/D 分离（prefill/decode disaggregation）部署里，它至少要跨两台
@@ -17,7 +17,7 @@ prefill 为什么还要采样一个 token；在 `decode.py` 里找不到"把请�
 代码（请求是 router 发的）；把 `srt/connector/` 当成 KV connector（它是权重/文件
 连接器）；把 HiCache 的 host pool 当成跨机共享的 L2（它是本实例私有的）。
 
-本章与[第 8 章 RadixAttention](../08-radix-cache/README.md)、[第 9 章 KV 内存池](../09-kv-memory-pool/README.md)
+本章与[第 9 章 RadixAttention](../09-radix-cache/README.md)、[第 10 章 KV 内存池](../10-kv-memory-pool/README.md)
 的分工：那两章讲单实例里树怎么匹配、页怎么分配；本章只讲**当 KV 需要离开本实例
 时**，协议、队列和分层存储各多出了什么。调度循环本身仍在第 7 章。
 
@@ -44,9 +44,9 @@ prefill 为什么还要采样一个 token；在 `decode.py` 里找不到"把请�
 
 - [第 7 章 调度器](../07-scheduler/README.md)：`ScheduleBatch`、`get_new_batch_prefill`、
   chunked prefill。
-- [第 8 章 RadixAttention](../08-radix-cache/README.md)：树节点、`match`/`insert`、
+- [第 9 章 RadixAttention](../09-radix-cache/README.md)：树节点、`match`/`insert`、
   lock 引用。
-- [第 9 章 KV 内存池](../09-kv-memory-pool/README.md)：`ReqToTokenPool`、
+- [第 10 章 KV 内存池](../10-kv-memory-pool/README.md)：`ReqToTokenPool`、
   `token_to_kv_pool_allocator`、page size。
 - [第 3 章 请求生命周期](../03-request-lifecycle/README.md)：TokenzierManager 与
   Scheduler 的 ZMQ 边界。
@@ -56,8 +56,8 @@ prefill 为什么还要采样一个 token；在 `decode.py` 里找不到"把请�
 
 - Mooncake/NIXL 内部的 RDMA 连接建立、QP 数与重传，留给各后端的文档；本章只到
   `Transport` 接口。
-- Radix tree 的 match/split/evict 细节留给第 8 章；本章只讲 host 层节点的元数据。
-- 投机解码在 PD 下的 draft KV 传输，只在 `state_types` 里点名，不展开（见第 15 章）。
+- Radix tree 的 match/split/evict 细节留给第 9 章；本章只讲 host 层节点的元数据。
+- 投机解码在 PD 下的 draft KV 传输，只在 `state_types` 里点名，不展开（见第 16 章）。
 - 多机部署的 Kubernetes/Ray 编排不在本章范围。
 
 ## 术语先行
@@ -141,15 +141,15 @@ prefill 的那一份响应只用于失败检测（`sgl-router/src/server/routes/
 > 常见误解：decode 会把请求转发给 prefill。实际上两边都从 router 收到请求，
 > decode 只是通过 bootstrap 找到 prefill 的传输端点，把**目标地址**告诉它。
 
-图 18-1 把两侧实例、会合层与 HiCache 层画在一起。
+图 19-1 把两侧实例、会合层与 HiCache 层画在一起。
 
-![图 18-1 P/D 实例、传输层与 HiCache 分层](img/fig-1-arch.svg)
+![图 19-1 P/D 实例、传输层与 HiCache 分层](img/fig-1-arch.svg)
 
-图 18-1 P/D 实例、传输层与 HiCache 分层。
+图 19-1 P/D 实例、传输层与 HiCache 分层。
 
 ### 1.3 它不负责什么
 
-- 不负责路由策略（选实例是 router 的事），也不做模型权重分片（见第 13 章）。
+- 不负责路由策略（选实例是 router 的事），也不做模型权重分片（见第 14 章）。
 - 不负责 KV 的数值正确性：那由 attention 后端决定；Adler-32 只校验"搬过来的
   字节和发出去的是否一致"。
 - 不负责跨实例缓存一致性：L3 是否共享取决于后端，L2 永远私有。
@@ -242,8 +242,8 @@ class BootstrapRoom(msgspec.Struct):
   到达；到达后进 `waiting_queue` 参与 decode 调度。
 
 `SchedulerReqTimeStats` 的类注释把这两条链路写得很清楚
-（`python/sglang/srt/observability/req_time_stats.py:677-684`；第 19 章
-[§1.1](../19-observability/README.md) 从指标角度复用了这张图）：
+（`python/sglang/srt/observability/req_time_stats.py:677-684`；第 20 章
+[§1.1](../20-observability/README.md) 从指标角度复用了这张图）：
 
 ```python
     Unified: wait_queue -> forward -> completion
@@ -253,12 +253,12 @@ class BootstrapRoom(msgspec.Struct):
 
 ## 三、主流程逐步拆解
 
-图 18-2 给出一次请求从 router 到 decode 续写的完整时序；下面按这张图的顺序逐步
+图 19-2 给出一次请求从 router 到 decode 续写的完整时序；下面按这张图的顺序逐步
 展开。
 
-![图 18-2 一次 P/D 请求：从 bootstrap 到 decode 续写](img/fig-2-flow.svg)
+![图 19-2 一次 P/D 请求：从 bootstrap 到 decode 续写](img/fig-2-flow.svg)
 
-图 18-2 一次 P/D 请求：从 bootstrap 到 decode 续写。
+图 19-2 一次 P/D 请求：从 bootstrap 到 decode 续写。
 
 ### 3.1 入口：同一个 `_add_request_to_queue`，三个分支
 
@@ -473,7 +473,7 @@ logprob、`bootstrap_room`，校验 room 后追加到 `req.output_ids`；`is_reb
 时丢弃 prefill 采的 token。之后请求成为普通 decode 请求，
 `process_batch_result_prebuilt`（`python/sglang/srt/managers/scheduler_components/batch_result_processor.py:194-215`）决定首 token
 的流式时机：`admission` 立刻发，`first_decode` 等第一次 decode 输出一起发——差别
-只是 TTFT/TPOT 的记账位置（见第 19 章）。
+只是 TTFT/TPOT 的记账位置（见第 20 章）。
 
 ### 3.7 失败路径
 
@@ -752,7 +752,7 @@ $$
 
 ### 6.2 传输时间
 
-图 18-2 里那条 "RDMA 写入目标页" 的箭头，传的就是下面这个数：4k token =
+图 19-2 里那条 "RDMA 写入目标页" 的箭头，传的就是下面这个数：4k token =
 512 MiB = 4,294,967,296 bit。不同链路的理论下界：
 
 | 链路 | 有效带宽 | 512 MiB 传输时间 |
@@ -896,5 +896,5 @@ prefill 实际发送的那段页。
   策略、MLA 写回优化、L3 后端清单。
 - `advanced_features/hicache_best_practices`：容量与页大小的调参。
 - `advanced_features/epd_disaggregation`：多模态 encoder 的分离。
-- 第 8 章与第 9 章：树与内存池的内部结构。
-- 第 19 章：PD 各阶段的指标（`prefill_transfer_kv_cache`、`decode_waiting` 等）。
+- 第 9 章与第 10 章：树与内存池的内部结构。
+- 第 20 章：PD 各阶段的指标（`prefill_transfer_kv_cache`、`decode_waiting` 等）。

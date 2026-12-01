@@ -53,11 +53,11 @@ GPU forward。这一章只做一件事：把这条线按顺序走一遍，每个
 |---|---|
 | `GenerateReqInput` 全字段、多模态 processor | [第 6 章 输入处理](../06-input-processing/README.md) |
 | `get_next_batch_to_run`、抢占、chunked prefill 的策略细节 | [第 7 章 调度器](../07-scheduler/README.md) |
-| 前缀缓存命中如何改变 prefill 长度 | [第 8 章 RadixAttention](../08-radix-cache/README.md) |
-| `ForwardBatch` 与 CUDA Graph | [第 10 章 模型执行](../10-model-runner/README.md) |
-| 采样算子、logits 处理顺序、stop 判定 | [第 12 章 采样与输出](../12-sampling/README.md) |
+| 前缀缓存命中如何改变 prefill 长度 | [第 9 章 RadixAttention](../09-radix-cache/README.md) |
+| `ForwardBatch` 与 CUDA Graph | [第 11 章 模型执行](../11-model-runner/README.md) |
+| 采样算子、logits 处理顺序、stop 判定 | [第 13 章 采样与输出](../13-sampling/README.md) |
 | 路由清单、错误码、鉴权、其它协议 | [第 4 章 服务与入口层](../04-openai-server/README.md) |
-| TP/DP 下的广播与 all-reduce | [第 13 章 分布式并行](../13-distributed/README.md) |
+| TP/DP 下的广播与 all-reduce | [第 14 章 分布式并行](../14-distributed/README.md) |
 
 ## 术语先行
 
@@ -465,7 +465,7 @@ forward 返回 logits 后，worker 调用采样：
 `ModelRunner.sample`（`python/sglang/srt/model_executor/model_runner.py:2286`）再调
 `SamplingPipeline.sample`（`python/sglang/srt/sampling/sampling_pipeline.py:87`），最终进
 `Sampler.forward`（`python/sglang/srt/layers/sampler.py:142`），也就是采样参数真正生效的地方
-（第 12 章）。
+（第 13 章）。
 
 `is_prefill_only` 这个分支很关键：分块预填充（chunked prefill）的**中间块**不采样，
 只返回全 0 占位。所以一块 prefill 不产生 token，只有最后一块产生第一个 token。
@@ -671,7 +671,7 @@ OpenAI chat 这条路径的 `[DONE]` 在另一处：`python/sglang/srt/entrypoin
    仍是 64（第一块不产生 token）。
 2. **并发**：如果有 N 个请求同一步都在跑，`BatchTokenIDOutput` 会被攒成一条
    （`python/sglang/srt/managers/scheduler_components/output_streamer.py:887`），此时"每请求一条"不成立，但"每 step 一条"仍然成立。
-3. **投机解码**：一次 decode 可能接受多个 token（第 15 章），步数会明显少于 64，
+3. **投机解码**：一次 decode 可能接受多个 token（第 16 章），步数会明显少于 64，
    而 `num_unsent` 可能一次跨过多个 `stream_interval`，所以代码里判的是
    `num_unsent >= stream_interval` 而不是相等。
 
@@ -784,7 +784,7 @@ HTTP 层据此给 503 而不是 200。**同样是 abort，"客户端走了"与"�
 `BatchStrOutput` / `AbortReq` 都带同一个 `rid`。`ReqState` 上还挂了
 `time_stats`（`APIServerReqTimeStats`），记录的是同一套采样点（api server
 dispatch、prefill finish、decode finish、response sent），跨进程比较要用这些
-字段而不是 logger 的 wall clock。口径在第 19 章（可观测性与性能）。
+字段而不是 logger 的 wall clock。口径在第 20 章（可观测性与性能）。
 
 ### 5.4 并发与背压
 

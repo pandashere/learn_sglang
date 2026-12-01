@@ -9,39 +9,40 @@
 
 | 项 | 数值 |
 |---|---|
-| 章节 | 21（0—20） |
-| 课程正文 | 16,997 行 Markdown |
-| 源码引用 | 1,258 条（含 54 张图、362 条内部链接），`check_refs` 全绿 |
-| 图 | 54 张被正文引用（目录下 57 个 SVG，含 3 张示例），其中 **23 张带动画**；每章 ≥2 张 |
+| 章节 | 22（0—21） |
+| 课程正文 | 17,162 行 Markdown |
+| 源码引用 | 1,266 条（含 55 张图、369 条内部链接），`check_refs` 全绿 |
+| 图 | 55 张被正文引用（目录下 58 个 SVG，含 3 张示例），其中 **24 张带动画**；每章 ≥2 张 |
 | 代码片段 | 约 300 个（每章 10—25 个，带 `路径:行号`） |
 | 术语表 | 171 条，7 组 + 缩写表，743 行 |
 | 勘误 | `findings.md` 8 条 |
-| SVG 校验 | `diagram.py --validate`：57/57 可解析，0 clipped labels |
+| SVG 校验 | `diagram.py --validate`：58/58 可解析，0 clipped labels |
 
 各章行数与图：
 
 ```text
-00 reading-guide        330  figs 2 (anim 1)
-01 project-map          290  figs 2
-02 architecture         282  figs 3 (anim 1)
-03 request-lifecycle    893  figs 3 (anim 2)
-04 openai-server        900  figs 3 (anim 1)
-05 server-args          850  figs 3 (anim 1)
-06 input-processing     783  figs 3 (anim 1)
-07 scheduler            950  figs 4 (anim 3)
-08 radix-cache          950  figs 3 (anim 1)
-09 kv-memory-pool       947  figs 3 (anim 1)
-10 model-runner         950  figs 2 (anim 1)
-11 attention-backends   897  figs 2 (anim 1)
-12 sampling             899  figs 2 (anim 1)
-13 distributed          900  figs 2 (anim 1)
-14 model-layers         950  figs 2 (anim 1)
-15 speculative          884  figs 2 (anim 1)
-16 constrained          900  figs 2 (anim 1)
-17 multimodal-lora      900  figs 2 (anim 1)
-18 disagg-hicache       900  figs 2 (anim 1)
-19 observability        783  figs 2 (anim 1)
-20 engineering          683  figs 2 (anim 1)
+00-reading-guide               341  figs 2 (anim 1)
+01-project-map                 295  figs 2
+02-architecture-highlights     292  figs 3 (anim 1)
+03-request-lifecycle           900  figs 3 (anim 2)
+04-openai-server               900  figs 3 (anim 1)
+05-server-args                 851  figs 3 (anim 1)
+06-input-processing            836  figs 3 (anim 1)
+07-scheduler                   779  figs 3 (anim 2)
+08-scheduler-policy            335  figs 2 (anim 1)
+09-radix-cache                 950  figs 3 (anim 1)
+10-kv-memory-pool              949  figs 3 (anim 1)
+11-model-runner                950  figs 3 (anim 1)
+12-attention-backends          925  figs 2 (anim 1)
+13-sampling                    900  figs 2 (anim 1)
+14-distributed                 864  figs 3 (anim 2)
+15-model-layers                950  figs 2 (anim 1)
+16-speculative                 923  figs 2 (anim 1)
+17-constrained-decoding        900  figs 2 (anim 1)
+18-multimodal-lora             899  figs 2 (anim 1)
+19-disaggregation-hicache      900  figs 2 (anim 1)
+20-observability               809  figs 2 (anim 1)
+21-engineering                 714  figs 3 (anim 1)
 ```
 
 ## 与 vLLM 版的两处关键差异
@@ -49,14 +50,14 @@
 1. **图代替字符画**：所有结构图/流程图由 `tools/diagram.py` 生成 SVG；正文禁止
    ASCII 框图。三种图：`flow`（数据流，带 SMIL 动画）、`arch`（分层/组件）、
    `tree`（基数树等）。
-2. **动画表达数据流动**：51 张图里 23 张是 `flow` 动画——圆点沿箭头移动，表示
+2. **动画表达数据流动**：55 张图里 24 张是 `flow` 动画——圆点沿箭头移动，表示
    请求/批次/KV 在组件之间的流动；每一步配静态标签，暂停动画也能读懂。
 
 ## 已完成
 
 - [x] 按 SHA 下载并校验源码（tarball，避开浅克隆 `early EOF`）。
 - [x] 源码地图、写作规范、图表规范、DSH 嵌入说明。
-- [x] 21 章正文 + 150 条术语表 + 8 条勘误。
+- [x] 22 章正文 + 171 条术语表 + 8 条勘误。
 - [x] 阅读器：目录树、标签页、图（点击放大）、DSH iframe、`?doc=`/`?panel=off`。
 - [x] `tools/diagram.py`（三种图 + 校验）与 `tools/check_refs.py`（引用 + 图 + 链接）。
 - [x] 8 个并行子任务按模块撰写，逐章复核坐标与图。

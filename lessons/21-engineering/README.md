@@ -1,4 +1,4 @@
-# 第 20 章：工程实践：测试、CI 与读 PR
+# 第 21 章：工程实践：测试、CI 与读 PR
 
 读懂一个推理引擎和改对它之间，隔着一段工程流程：你要知道一个测试放在哪个目录、
 它会在哪台机器、哪个 stage、被切成几分之一跑；要知道加一个开关要改几个文件、
@@ -17,7 +17,7 @@
 
 本章与[第 5 章 配置系统](../05-server-args/README.md)的分工：第 5 章讲
 `ServerArgs` 的运行时结构；本章只讲**加一个字段要改哪里、怎么测**。CI 里的
-性能回归判定不在本章展开，只在第 19 章的 benchmark 基础上点名。
+性能回归判定不在本章展开，只在第 20 章的 benchmark 基础上点名。
 
 ## 本课定位
 
@@ -249,18 +249,18 @@ python3 test/run_suite.py --hw cuda --suite base-b-test-1-gpu-small \
 本地跑 cuda suite 需要装好 sglang 且至少具备该 suite 要求的 GPU 数；纯 CPU 的
 `base-a-test-cpu` 不需要 GPU。
 
-图 20-1 把文件、注册、收集、workflow、shard 的关系画在一起。
+图 21-1 把文件、注册、收集、workflow、shard 的关系画在一起。
 
-![图 20-1 测试套件与 CI 分层](img/fig-1-ci.svg)
+![图 21-1 测试套件与 CI 分层](img/fig-1-ci.svg)
 
-图 20-1 测试套件与 CI 分层。
+图 21-1 测试套件与 CI 分层。
 
-图 20-2 换一个视角，把"一个改动从本地到 main"的流程画成时序：flag、测试、文档
+图 21-2 换一个视角，把"一个改动从本地到 main"的流程画成时序：flag、测试、文档
 在本地补齐，PR 过门禁后才进入 suite/shard 的调度。
 
-![图 20-2 一个功能改动从本地到 main](img/fig-2-flow.svg)
+![图 21-2 一个功能改动从本地到 main](img/fig-2-flow.svg)
 
-图 20-2 一个功能改动从本地到 main。
+图 21-2 一个功能改动从本地到 main。
 
 ### 1.6 CI 的三层：触发、检测、执行
 
@@ -378,7 +378,7 @@ ServerArgs.__annotations__ = {**_annotations, **ServerArgs.__annotations__}
    的 help 文本就是 `--help` 的内容，别写"TODO"。
 4. **测试**：至少一个单测验证默认值/校验，一个 e2e 验证行为。
 
-把这条路径画成"改动面地图"就是图 20-3；最小改动通常落在这 6 处：
+把这条路径画成"改动面地图"就是图 21-3；最小改动通常落在这 6 处：
 
 | 层 | 文件 | 改什么 | 对应测试 |
 |---|---|---|---|
@@ -389,13 +389,13 @@ ServerArgs.__annotations__ = {**_annotations, **ServerArgs.__annotations__}
 | e2e | `test/registered/<topic>/` | 起 server 验证行为 | 对应 GPU suite |
 | 文档 | `docs/docs/advanced_features/...` | 参数、限制、迁移说明 | 链接检查 |
 
-![图 20-3 一个 flag 的改动面：从字段到测试](img/fig-3-change-surface.svg)
+![图 21-3 一个 flag 的改动面：从字段到测试](img/fig-3-change-surface.svg)
 
-图 20-3 一个 flag 的改动面：从字段到测试。
+图 21-3 一个 flag 的改动面：从字段到测试。
 
 ### 2.2 加测试：三步
 
-以第 18 章的 PD 为例：
+以第 19 章的 PD 为例：
 
 1. **选目录**。要起 server、要 2 张卡 → `test/registered/disaggregation/`。
 2. **写注册**。文件顶部（imports 之后、测试类之前）：
@@ -711,4 +711,4 @@ PR 需要 `run-ci` 标签 + commit 批准；默认只跑受改动影响的 suite
 - `docs/docs/developer_guide/benchmark_and_profiling`：基准与 profiler。
 - `.github/workflows/pr-test.yml`、`_pr-test-stage.yml`：门禁与 shard 的真实配置。
 - [第 5 章 配置系统](../05-server-args/README.md)：`ServerArgs` 的运行时解析。
-- [第 19 章 可观测性与性能](../19-observability/README.md)：benchmark 与指标口径。
+- [第 20 章 可观测性与性能](../20-observability/README.md)：benchmark 与指标口径。

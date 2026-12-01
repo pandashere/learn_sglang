@@ -1,4 +1,4 @@
-# 第 13 章：分布式并行
+# 第 14 章：分布式并行
 
 单卡上的 `model.forward()` 是一次函数调用；多卡上的同一次 forward 是一组进程在约定的
 时刻交换张量。SGLang 把这件事拆成三层：**进程布局**（哪个 GPU 跑哪个 rank）、
@@ -12,8 +12,8 @@ TP=2×PP=2×DP=2 的具体映射是什么。第三，一次 forward 里到底有
 第四，EPLB 与弹性 EP 各自解决什么问题、边界在哪。第五，rank 不同步或超时时，代码
 怎么发现、会不会自己恢复。
 
-不读这一章，读第 10 章时 `ForwardBatch` 的 `global_num_tokens`、`pp_proxy_tensors`
-会没有解释；读第 18 章时 P/D 分离的 rank 与 KV 传输会接不上；遇到 NCCL hang、
+不读这一章，读第 11 章时 `ForwardBatch` 的 `global_num_tokens`、`pp_proxy_tensors`
+会没有解释；读第 19 章时 P/D 分离的 rank 与 KV 传输会接不上；遇到 NCCL hang、
 "只有一个 rank 输出乱码"、扩缩容卡住时也没有排查坐标。
 
 ## 本课定位
@@ -35,7 +35,7 @@ TP=2×PP=2×DP=2 的具体映射是什么。第三，一次 forward 里到底有
 
 ### 前置知识
 
-- [第 10 章 模型执行](../10-model-runner/README.md)：`ModelRunner`、`ForwardBatch`、
+- [第 11 章 模型执行](../11-model-runner/README.md)：`ModelRunner`、`ForwardBatch`、
   `ForwardMode`。
 - [第 7 章 调度器](../07-scheduler/README.md)：每个 TP rank 都有一个 Scheduler，
   batch 是各 rank 各自构造的。
@@ -46,7 +46,7 @@ TP=2×PP=2×DP=2 的具体映射是什么。第三，一次 forward 里到底有
 
 ### 本章不深入
 
-- attention 后端内部的 head 切分与 kernel：见第 11 章《Attention 后端与算子层》。
+- attention 后端内部的 head 切分与 kernel：见第 12 章《Attention 后端与算子层》。
 - MoE 的 router、grouped GEMM 与各 A2A 后端的协议：只讲到 dispatcher 的调用边界。
 - 调度算法、PD 分离、HiCache：分别见第 7、18 章。
 - EPLB 的放置算法（LPLB solver）与弹性 EP 的编排器：本章只讲机制与状态机。
@@ -90,11 +90,11 @@ TP=2×PP=2×DP=2 的具体映射是什么。第三，一次 forward 里到底有
 **ring all-reduce 为什么是 `2(N-1)/N`。** 把每个 rank 的数据切成 N 块；reduce-scatter
 阶段每 rank 把一块绕环送 N-1 次并累加，all-gather 再把完整的块绕环送 N-1 次。每 rank
 共发送 `2(N-1)` 块、每块 `S/N` 字节，所以是 `2(N-1)/N × S`，不是 `N × S`；N=8 时
-约 1.75S，N 越大越接近 2S。图 13-1 是 N=4、chunk0 的 3+3 步（其他 chunk 并行发生）。
+约 1.75S，N 越大越接近 2S。图 14-1 是 N=4、chunk0 的 3+3 步（其他 chunk 并行发生）。
 
-![图 13-1 4 rank ring all-reduce 的 reduce-scatter + all-gather](img/fig-1-ring.svg)
+![图 14-1 4 rank ring all-reduce 的 reduce-scatter + all-gather](img/fig-1-ring.svg)
 
-图 13-1 4 rank ring all-reduce 的 reduce-scatter + all-gather
+图 14-1 4 rank ring all-reduce 的 reduce-scatter + all-gather
 
 实际 NCCL 会在 ring 与 tree 之间按张量大小选择；上面是最小必要模型，用来解释第 4 节
 的量级，不代表 NCCL 的唯一实现。
@@ -118,13 +118,13 @@ forward：它还持有 tokenizer/processor、权重更新组、LoRA 加载、KV 
 last stage、Ray worker 一个共同类型；Scheduler 只依赖这几个方法，不关心背后是
 普通 worker 还是 draft worker。
 
-图 13-2 给出 8 卡 TP=2×PP=2×DP=2 的布局：上面是 GPU 归属，中间是 TP 组与 PP 组，
+图 14-2 给出 8 卡 TP=2×PP=2×DP=2 的布局：上面是 GPU 归属，中间是 TP 组与 PP 组，
 下面是进程。注意 **DP 不是 `parallel_state.py` 里的一个 NCCL 组**：两个 DP 副本
 各自是一个 torch world，DP controller 只在请求分发层把它们串起来。
 
-![图 13-2 8 卡 TP=2 × PP=2 × DP=2 的 GPU、rank 与通信组](img/fig-2-groups.svg)
+![图 14-2 8 卡 TP=2 × PP=2 × DP=2 的 GPU、rank 与通信组](img/fig-2-groups.svg)
 
-图 13-2 8 卡 TP=2 × PP=2 × DP=2 的 GPU、rank 与通信组
+图 14-2 8 卡 TP=2 × PP=2 × DP=2 的 GPU、rank 与通信组
 
 每张 GPU 上有一个 Scheduler 进程，Scheduler 内有一个 `TpModelWorker`。TP 组做
 collective（all-reduce/all-gather），PP 组做点对点（send/recv）。同一个 Scheduler
@@ -426,14 +426,14 @@ TP=2、PP=2、world=4 时，`num_pipeline_model_parallel_groups=2`：
 | PP stage 边界 | `send_tensor_dict` / `recv_tensor_dict` | PP | `scheduler_pp_mixin.py:1087-1160` |
 | attention 的 CP/DCP | all-gather / reduce-scatter | CP/DCP | `layers/attention/` |
 
-图 13-3 把一次 forward 的通信点按时间排开（①—⑦；①/③ 两个 rank 各一次，④ 是同一 collective 的两端）：
+图 14-3 把一次 forward 的通信点按时间排开（①—⑦；①/③ 两个 rank 各一次，④ 是同一 collective 的两端）：
 列并行 GEMM 是本地计算；RowParallel 的 o_proj 与 down_proj 各一次 all-reduce，
 `[32,4096] bf16` 每次 256 KiB、ring 下 448 KiB/rank、每层 2 次 × 80 层 = 160 次，
 合计约 70 MiB/rank/step；PP 的 send/recv 在 stage 边界。
 
-![图 13-3 TP=2 / PP=2 时一次 forward 的通信点与量级](img/fig-3-tp-forward.svg)
+![图 14-3 TP=2 / PP=2 时一次 forward 的通信点与量级](img/fig-3-tp-forward.svg)
 
-图 13-3 TP=2 / PP=2 时一次 forward 的通信点与量级
+图 14-3 TP=2 / PP=2 时一次 forward 的通信点与量级
 
 Column parallel 默认 `gather_output=False`（qkv、gate_up 的下游本来就是按列切的），
 所以它通常**不通信**；只有 `gather_output=True` 时才按 `parallel_group` 选
@@ -754,7 +754,7 @@ checker（`scheduler.py:2942-2950`）。代价是每个事件一次 gloo all-red
 调试/回归，不适合生产常开。
 
 **token 同步。** 对"数值/token 分叉"，`Sampler._sync_token_ids_across_tp` 用 MIN
-all-reduce 强制 TP 各 rank 选同一个 token（第 12 章步骤 8）。这只解决采样层，不解决
+all-reduce 强制 TP 各 rank 选同一个 token（第 13 章步骤 8）。这只解决采样层，不解决
 logits 分叉；如果 lm_head 或 attention 已经错了，MIN 只是让错误一致。
 
 **EP 布局分叉。** 弹性 EP 的 `ElasticEPState` 用 `last_active_ranks` 记录上一次提交的
@@ -859,6 +859,6 @@ NCCL 只能检测 collective 参与不一致；token 分叉、控制流分叉需
   MoE-TP 归约如何合并成一次 all-reduce。
 - `python/sglang/srt/eplb/expert_location.py` 的 `init_by_eplb`：从 `logical_count`
   算物理布局。
-- [第 10 章 模型执行](../10-model-runner/README.md)：`ForwardBatch` 如何携带
+- [第 11 章 模型执行](../11-model-runner/README.md)：`ForwardBatch` 如何携带
   `global_num_tokens` 与 PP proxy。
-- 第 18 章《分离式 P/D 与 HiCache》：跨实例的 KV 传输与 rank 协作。
+- 第 19 章《分离式 P/D 与 HiCache》：跨实例的 KV 传输与 rank 协作。

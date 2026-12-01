@@ -1,4 +1,4 @@
-# 第 15 章：投机解码
+# 第 16 章：投机解码
 
 普通 decode 一步只推进一个 token，每步却要完整读一遍目标模型的权重。投机
 解码（speculative decoding）把"读一遍权重"的摊销单位从 1 个 token 拉到
@@ -37,19 +37,19 @@ token 在验证失败后去了哪里；接受率、草稿长度与加速比之�
 
 - [第 7 章 调度器](../07-scheduler/README.md)：`ScheduleBatch` 与
   `prepare_for_decode()`。
-- [第 9 章 KV cache 与内存池](../09-kv-memory-pool/README.md)：
+- [第 10 章 KV cache 与内存池](../10-kv-memory-pool/README.md)：
   `token_to_kv_pool_allocator` 与 `req_to_token`。
-- [第 10 章 ModelRunner](../10-model-runner/README.md)：`ForwardBatch` 与
+- [第 11 章 ModelRunner](../11-model-runner/README.md)：`ForwardBatch` 与
   `ForwardMode`。
-- [第 12 章 采样与输出](../12-sampling/README.md)：温度、top-k/top-p 与
+- [第 13 章 采样与输出](../13-sampling/README.md)：温度、top-k/top-p 与
   logits 处理。
 
 ### 本章不深入
 
 - EAGLE 草稿头的训练方法与树结构搜索：本章只讲推理侧怎么用。
-- CUDA Graph 捕获细节：见 [第 10 章](../10-model-runner/README.md)。
-- KV 池的页式分配器实现：见 [第 9 章](../09-kv-memory-pool/README.md)。
-- 分离式部署下的投机传输：留给第 18 章，本章不展开。
+- CUDA Graph 捕获细节：见 [第 11 章](../11-model-runner/README.md)。
+- KV 池的页式分配器实现：见 [第 10 章](../10-kv-memory-pool/README.md)。
+- 分离式部署下的投机传输：留给第 19 章，本章不展开。
 
 ## 术语先行
 
@@ -80,13 +80,13 @@ token 在验证失败后去了哪里；接受率、草稿长度与加速比之�
 因此 `run_batch` 里那句 `self.model_worker.forward_batch_generation(batch)`
 在两种模式下是同一个调用点，差别全在 worker 内部。
 
-图 15-1 是一次完整 step 的数据流：调度器把 decode batch 交给 spec worker，
+图 16-1 是一次完整 step 的数据流：调度器把 decode batch 交给 spec worker，
 worker 先申请 k 个草稿 KV 槽、跑草稿、把草稿树交给目标模型验证、采样接受
 前缀、提交账本、再用接受后的 token 补齐草稿 KV，最后把结果还给调度器。
 
-![图 15-1 一次投机 step 的完整数据流](img/fig-1-flow.svg)
+![图 16-1 一次投机 step 的完整数据流](img/fig-1-flow.svg)
 
-图 15-1 一次投机 step：draft → verify → accept/reject → 回滚/续写。
+图 16-1 一次投机 step：draft → verify → accept/reject → 回滚/续写。
 
 `SpeculativeAlgorithm` 是算法枚举，也是 worker 工厂。它的取值与实现文件如下
 （`python/sglang/srt/speculative/spec_info.py:38-47`、`python/sglang/srt/speculative/spec_info.py:330-398`）：
@@ -107,7 +107,7 @@ worker 先申请 k 个草稿 KV 槽、跑草稿、把草稿树交给目标模型
 `if spec_algorithm.is_eagle():` 不需要区分"内建枚举"还是"插件对象"。
 
 这个模块负责：草稿产生、验证、接受/拒绝、账本提交、草稿 KV 维护。它不负责：
-目标模型本身的 forward（第 10 章）、KV 页的物理分配（第 9 章）、调度策略
+目标模型本身的 forward（第 11 章）、KV 页的物理分配（第 10 章）、调度策略
 （第 7 章）。换言之，投机解码是夹在"调度"与"模型执行"之间的一层协议。
 
 ## 二、关键数据结构
@@ -590,11 +590,11 @@ for i, req in enumerate(batch.reqs):
 "目标 KV 写了 k 行，但只提交 m 行"是这套账本的核心：未提交的行还在池子里，
 但逻辑上不属于该请求，下一轮同位置会写新值。取 k=8、m=3 时，槽位账本是：
 `[L, L+3)` 已提交，`[L+3, L+8)` 已写但未提交；`kv_allocated_len` 仍停在
-`L+8`，下一轮从 `L+3` 起写入并覆写这 5 个槽。图 15-2 画出了树上的接受路径与被拒绝的分支。
+`L+8`，下一轮从 `L+3` 起写入并覆写这 5 个槽。图 16-2 画出了树上的接受路径与被拒绝的分支。
 
-![图 15-2 草稿树与接受路径](img/fig-2-tree.svg)
+![图 16-2 草稿树与接受路径](img/fig-2-tree.svg)
 
-图 15-2 EAGLE 草稿树与接受路径（topk=2，2 步，k=4，m=3）。
+图 16-2 EAGLE 草稿树与接受路径（topk=2，2 步，k=4，m=3）。
 
 ## 四、实现细节与设计取舍
 
@@ -631,7 +631,7 @@ S(k, α, c) = T(k, α) / (1 + c·k)
 | 3 | (1-0.4096)/0.2 = 2.95 | 1.3 | 2.27 |
 | 4 | (1-0.32768)/0.2 = 3.36 | 1.4 | 2.40 |
 | 6 | (1-0.2097)/0.2 = 3.95 | 1.6 | 2.47 |
-| 8 | (1-0.1342)/0.2 = 4.33 | 1.8 | 2.41 |
+| 9 | (1-0.1342)/0.2 = 4.33 | 1.8 | 2.41 |
 
 在 α=0.8、c=0.1 时 k≈6 附近最优，约 2.47×；k 再大，多出的草稿大多被拒绝，
 成本却线性增长。若 c 升到 0.2（草稿模型更大或草稿步数更多），同样 α=0.8：

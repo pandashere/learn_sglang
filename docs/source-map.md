@@ -103,20 +103,21 @@ HTTP  ─► srt/entrypoints/http_server.py
 | 4 | `srt/entrypoints/http_server.py`、`srt/entrypoints/openai/`、`srt/entrypoints/engine.py` |
 | 5 | `srt/server_args.py`、`srt/arg_groups/`、`srt/configs/model_config.py` |
 | 6 | `srt/managers/tokenizer_manager.py`、`srt/managers/io_struct.py`、`srt/multimodal/` |
-| 7 | `srt/managers/scheduler.py`、`schedule_batch.py`、`schedule_policy.py`、`req.py` |
-| 8 | `srt/mem_cache/radix_cache.py`、`unified_radix_cache.py`、`base_prefix_cache.py` |
-| 9 | `srt/mem_cache/memory_pool.py`、`mem_cache/allocator/`、`cache_init_params.py` |
-| 10 | `srt/model_executor/model_runner.py`、`forward_batch_info.py`、`cuda_graph_runner.py` |
-| 11 | `srt/layers/attention/`、`python/sglang/kernels/`、`python/sglang/srt/layers/sampler.py` |
-| 12 | `srt/layers/sampler.py`、`srt/sampling/`、`srt/managers/detokenizer_manager.py` |
-| 13 | `srt/managers/tp_worker.py`、`srt/distributed/parallel_state.py`、`eplb/` |
-| 14 | `srt/layers/quantization/`、`srt/models/registry.py`、`srt/models/` |
-| 15 | `srt/speculative/`（`eagle_worker_v2.py`、`standalone_worker_v2.py`、`dflash_worker_v2.py`、`cpp_ngram/`、`adaptive_*`） |
-| 16 | `srt/constrained/`（`grammar_manager.py`、`llguidance_backend.py`、`outlines_backend.py`） |
-| 17 | `srt/multimodal/`、`srt/lora/`、`python/sglang/encoder/` |
-| 18 | `srt/disaggregation/`、`srt/connector/`、`srt/mem_cache/hicache_storage.py` |
-| 19 | `srt/observability/`、`benchmark/`、`srt/managers/scheduler.py` 的指标部分 |
-| 20 | `test/`、`.github/`、`docs/developer_guide/` |
+| 7 | `srt/managers/scheduler.py`（事件循环/组批）、`schedule_batch.py`、`req.py` |
+| 8 | `srt/managers/schedule_policy.py`（`PrefillAdder`/策略）、`scheduler.py` 的准入部分 |
+| 9 | `srt/mem_cache/radix_cache.py`、`unified_radix_cache.py`、`base_prefix_cache.py` |
+| 10 | `srt/mem_cache/memory_pool.py`、`mem_cache/allocator/`、`cache_init_params.py` |
+| 11 | `srt/model_executor/model_runner.py`、`forward_batch_info.py`、`cuda_graph_runner.py` |
+| 12 | `srt/layers/attention/`、`python/sglang/kernels/`、`python/sglang/srt/layers/sampler.py` |
+| 13 | `srt/layers/sampler.py`、`srt/sampling/`、`srt/managers/detokenizer_manager.py` |
+| 14 | `srt/managers/tp_worker.py`、`srt/distributed/parallel_state.py`、`eplb/` |
+| 15 | `srt/layers/quantization/`、`srt/models/registry.py`、`srt/models/` |
+| 16 | `srt/speculative/`（`eagle_worker_v2.py`、`standalone_worker_v2.py`、`dflash_worker_v2.py`、`cpp_ngram/`、`adaptive_*`） |
+| 17 | `srt/constrained/`（`grammar_manager.py`、`llguidance_backend.py`、`outlines_backend.py`） |
+| 18 | `srt/multimodal/`、`srt/lora/`、`python/sglang/encoder/` |
+| 19 | `srt/disaggregation/`、`srt/connector/`、`srt/mem_cache/hicache_storage.py` |
+| 20 | `srt/observability/`、`benchmark/`、`srt/managers/scheduler.py` 的指标部分 |
+| 21 | `test/`、`.github/`、`docs/developer_guide/` |
 
 ## 六、官方文档索引（`docs/`）
 

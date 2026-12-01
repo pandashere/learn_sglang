@@ -1,6 +1,6 @@
-# 第 10 章：模型执行：ModelRunner 与 ForwardBatch
+# 第 11 章：模型执行：ModelRunner 与 ForwardBatch
 
-第 7 章把一批请求交给了 worker，第 9 章把 KV cache 池建好了。这一章回答中间那个
+第 7 章把一批请求交给了 worker，第 10 章把 KV cache 池建好了。这一章回答中间那个
 问题：**一堆 `Req` 对象和一张 KV 池，怎么变成一次 GPU 上的 `model.forward`？**
 
 答案由两个东西拼起来。**`ForwardBatch`** 把 `ScheduleBatch`（CPU 侧调度视图）翻译成
@@ -16,11 +16,11 @@
 
 还有一个容易踩的坑：**采样不在 `ModelRunner.forward` 里**。`forward` 只把
 `hidden_states` 变成 `LogitsProcessorOutput`，采样是紧接着的 `ModelRunner.sample`，
-由 `TpModelWorker` 在同一个调度步里调；第 12 章整章都在讲这条边界之后的事。
+由 `TpModelWorker` 在同一个调度步里调；第 13 章整章都在讲这条边界之后的事。
 
-![图 10-1 一次 forward 的数据流](img/fig-1-forward-flow.svg)
+![图 11-1 一次 forward 的数据流](img/fig-1-forward-flow.svg)
 
-图 10-1 是本章的主线，三处刻意画了：第 2 步执行体分叉（extend→prefill graph、
+图 11-1 是本章的主线，三处刻意画了：第 2 步执行体分叉（extend→prefill graph、
 decode→decode graph、条件不满足→eager）、第 5 步 KV 写入（`out_cache_loc` 槽）、
 最后那条虚线回边写着 "returned by `ModelRunner.sample()`, NOT by `forward()`"。
 
@@ -35,7 +35,7 @@ decode→decode graph、条件不满足→eager）、第 5 步 KV 写入（`out_
   也算进去。
 - 按行号区间拆开 `ModelRunner.forward` → `_forward_raw` → `runner.execute` →
   `model.forward` 四层，指出 CUDA graph 重放与 eager 回退的分叉点。
-- 用图 10-3 说清 prefill/extend、decode、mixed 三种 mode 在**张量形状**上的差别，
+- 用图 11-3 说清 prefill/extend、decode、mixed 三种 mode 在**张量形状**上的差别，
   以及它们为什么落到不同执行体。
 - 说清 decode CUDA graph 捕获哪些 batch size、padding 的成本记在谁头上、
   什么情况下回退 eager。
@@ -47,7 +47,7 @@ decode→decode graph、条件不满足→eager）、第 5 步 KV 写入（`out_
 
 - [第 7 章 调度器](../07-scheduler/README.md)：`ScheduleBatch` 怎么来、prefill 与
   decode 怎么混排、overlap 是什么。
-- [第 9 章 KV 内存池](../09-kv-memory-pool/README.md)：`req_to_token_pool` 与
+- [第 10 章 KV 内存池](../10-kv-memory-pool/README.md)：`req_to_token_pool` 与
   `token_to_kv_pool` 的布局，`out_cache_loc` 里放的是什么。
 - 知道 `torch.cuda.CUDAGraph` 的 `capture()` / `replay()` 语义即可，不需要用过。
   本章后面用到它的两条硬前提，先记住：**录进去的操作不能含 host 同步**
@@ -57,13 +57,13 @@ decode→decode graph、条件不满足→eager）、第 5 步 KV 写入（`out_
 ### 本章不深入
 
 - attention 后端内部（`init_forward_metadata` 有哪些字段、FlashInfer 怎么建 page
-  table）→ [第 11 章](../11-attention-backends/README.md)。
-- top-k/top-p/penalty 的具体顺序与 detokenize → [第 12 章](../12-sampling/README.md)。
-- TP/PP/DP/EP 的通信组构造、all-reduce 的算法 → [第 13 章](../13-distributed/README.md)。
-- 模型层怎么搭、量化怎么分派 → [第 14 章](../14-model-layers/README.md)。
+  table）→ [第 12 章](../12-attention-backends/README.md)。
+- top-k/top-p/penalty 的具体顺序与 detokenize → [第 13 章](../13-sampling/README.md)。
+- TP/PP/DP/EP 的通信组构造、all-reduce 的算法 → [第 14 章](../14-distributed/README.md)。
+- 模型层怎么搭、量化怎么分派 → [第 15 章](../15-model-layers/README.md)。
 - DP attention 的 MLP sync padding（`prepare_mlp_sync_batch` 把 batch 补齐到全局
   行数）只提名字，机制在第 [7](../07-scheduler/README.md)/
-  [13](../13-distributed/README.md) 章。
+  [13](../14-distributed/README.md) 章。
 
 ## 术语先行
 
@@ -90,7 +90,7 @@ decode→decode graph、条件不满足→eager）、第 5 步 KV 写入（`out_
 | `TpModelWorker.forward_batch_generation` | `ScheduleBatch` | 同样的 result，含 `next_token_ids` | 组 batch、调 forward、调 sample |
 | `ForwardBatch.init_new` | `ScheduleBatch` | `ForwardBatch` | 把调度视图翻成张量视图 |
 | `ModelRunner.forward` | `ForwardBatch` | `ModelRunnerOutput` | 选执行体、跑模型、出 logits |
-| `ModelRunner.sample`（同一步、另一次调用） | `LogitsProcessorOutput` | `next_token_ids` | 采样（第 12 章） |
+| `ModelRunner.sample`（同一步、另一次调用） | `LogitsProcessorOutput` | `next_token_ids` | 采样（第 13 章） |
 
 `TpModelWorker` 里这三步是挨着的，读一遍就能看清 `forward` 和 `sample` 的边界：
 
@@ -119,9 +119,9 @@ decode→decode graph、条件不满足→eager）、第 5 步 KV 写入（`out_
 （`python/sglang/srt/managers/scheduler.py:1400-1405`）——它按 phase 列出捕获占用，
 为空即该 phase 没捕获。
 
-![图 10-2 ModelRunner 的内部组件与构建顺序](img/fig-2-components.svg)
+![图 11-2 ModelRunner 的内部组件与构建顺序](img/fig-2-components.svg)
 
-图 10-2 的四行就是四个阶段，自上而下；箭头表示**阶段之间的依赖**：`sampler` 被
+图 11-2 的四行就是四个阶段，自上而下；箭头表示**阶段之间的依赖**：`sampler` 被
 包装成 `sampling_pipeline`，每个后端构造时要拿到 `token_to_kv_pool`（`kv_layers`），
 而图捕获依赖后端提供的可捕获 metadata。每一格都是 `ModelRunner` 上的真实属性名，
 可以直接 `grep`。
@@ -165,7 +165,7 @@ class ForwardMode(IntEnum):
 （共同点是"一条序列这一轮吃多个 token"，所以 `positions`/`extend_seq_lens` 有意义）；
 **图谓词** `is_cuda_graph()`（`python/sglang/srt/model_executor/forward_mode.py:92-98`）
 只认 `DECODE`/`TARGET_VERIFY`/`IDLE`/`DLLM_EXTEND`。`MIXED` 不在图谓词里，但
-`TARGET_VERIFY` 在——这就是投机 verify 能复用 decode 图的原因（第 15 章）。
+`TARGET_VERIFY` 在——这就是投机 verify 能复用 decode 图的原因（第 16 章）。
 
 | mode | 谁产生 | 一轮 token 数 | 走哪个执行体 | 关键字段 |
 |---|---|---|---|---|
@@ -176,12 +176,12 @@ class ForwardMode(IntEnum):
 | `IDLE` | DP attention 的空 rank | 0 | decode graph | `positions` 为空 |
 | 其余 | `DRAFT_EXTEND_V2`（EAGLE draft，走 prefill graph）、`PREBUILT`（分离式，KV 已就绪）、`DLLM_EXTEND`（扩散模型，带 `dllm_prompt_mask`） | | | |
 
-同样三种主模式换成"形状视角"就是图 10-3：一行一条 mode，从左到右是 `input_ids`
+同样三种主模式换成"形状视角"就是图 11-3：一行一条 mode，从左到右是 `input_ids`
 形状 → 关键字段 → `out_cache_loc` 长度 → 执行体 → logits 形状。
 
-![图 10-3 三种 ForwardMode 的形状、字段与执行体](img/fig-3-modes.svg)
+![图 11-3 三种 ForwardMode 的形状、字段与执行体](img/fig-3-modes.svg)
 
-图 10-3 说明"同一个 forward 入口，靠形状与字段区分"：extend 的 `input_ids` 长度是
+图 11-3 说明"同一个 forward 入口，靠形状与字段区分"：extend 的 `input_ids` 长度是
 `Σ extend_seq_lens`，decode 是 `bs`，mixed 是两者相加；而**无论哪种 mode，logits 的
 行数都是 `#seq`，不是 token 数**。
 
@@ -260,7 +260,7 @@ class ModelRunnerOutput:
 ```python
 # python/sglang/srt/model_executor/model_runner.py:817-833
     def initialize(self):
-        # …（memory saver、EPLB、弹性 EP 等开关，见第 13 章）
+        # …（memory saver、EPLB、弹性 EP 等开关，见第 14 章）
         self.init_token_oracle()
         self.sampler = create_sampler()
         self.load_model()
@@ -273,7 +273,7 @@ class ModelRunnerOutput:
 ```
 
 前七行 `maybe_init_*` 都是"按开关决定要不要装某个子系统"（memory saver、远端权重
-传输、专家分布记录、弹性 EP…），与本章主线无关，只在第 13 章展开。
+传输、专家分布记录、弹性 EP…），与本章主线无关，只在第 14 章展开。
 
 顺序上有个细节：`create_sampler()` 在 `load_model()` **之前**。不需要权重吗？
 不需要：`Sampler` 只持有通信组和几个开关（`python/sglang/srt/layers/sampler.py:120-140`），权重在 lm_head
@@ -305,7 +305,7 @@ class ModelRunnerOutput:
 这个函数只做一件事：算容量、建池，然后把池的引用挂到 runner 上。它**不**建后端、
 **不**捕获图——`alloc_memory_pool` 的 docstring 第一行就是这个契约
 （`python/sglang/srt/model_executor/model_runner.py:1101`）。输入 `pre_model_load_memory` 是加载权重**之前**测到的
-可用显存，配 `mem_fraction_static` 才能算出能留多少给 KV。池的内部布局见第 9 章。
+可用显存，配 `mem_fraction_static` 才能算出能留多少给 KV。池的内部布局见第 10 章。
 
 阶段 ② 的尾巴在 `_init_post_memory_pool_components()`（`python/sglang/srt/model_executor/model_runner.py:1134-1163`）
 里：`init_runner_ids()`、canary、ngram embedding、watermark，最后
@@ -331,7 +331,7 @@ class ModelRunnerOutput:
 图里没有那条输出路径。接着的两个隐式依赖是：后端字符串（prefill/decode 可能是
 两个）必须先落到 runner 上，因为后端的构造函数要读它；`runner_ids` 要在后端建好
 之后才 `bind_and_verify_backends`，把每个后端的 KV 写入路径和 runner 的 id 翻译表
-对齐。后端的选型逻辑是第 11 章的主题。
+对齐。后端的选型逻辑是第 12 章的主题。
 
 **阶段 ④：`init_cuda_graphs()`**
 
@@ -545,7 +545,7 @@ decode 分支更简单：`hidden_states` 本身就是 `[bs, hidden]`（因为每
 
 `sampling_pipeline.sample` 之后是 `_sync_token_ids_across_tp`
 （`python/sglang/srt/layers/sampler.py:733-750`，见第五节）。采样本身的顺序、温度、top-k/top-p、
-grammar mask 全部在 [第 12 章](../12-sampling/README.md)。
+grammar mask 全部在 [第 13 章](../13-sampling/README.md)。
 
 五步的代表行（都在上文出现过）：`ForwardBatch.init_new` → `_forward_raw`
 （`python/sglang/srt/model_executor/model_runner.py:2176`）→ `EagerRunner._execute_extend`
@@ -618,8 +618,8 @@ attn_dp_size`，保证每个 rank 都被覆盖。每个桶捕获的是这次 for
 | 真实 bs | 填到 | 多算的行 | 占这一轮算力 |
 |---|---|---|---|
 | 3 | 4 | 1 | 1/4 = 25% |
-| 17 | 24 | 7 | 7/24 ≈ 29% |
-| 97 | 104 | 7 | 7/104 ≈ 6.7% |
+| 18 | 24 | 7 | 7/24 ≈ 29% |
+| 98 | 104 | 7 | 7/104 ≈ 6.7% |
 
 所以小 batch 的桶要密（1/2/4/8/12 逐个），桶越稀"填到下一桶"的相对浪费越大。
 填充行不进结果：重放时记 `num_padding=bs - raw_bs`
@@ -669,7 +669,7 @@ prefill 侧是另一套（`python/sglang/srt/model_executor/runner/prefill_cuda_
 
 ## 五、TP 下的通信点：只讲位置
 
-TP 的细节在 [第 13 章](../13-distributed/README.md)；这里只标位置，因为读
+TP 的细节在 [第 14 章](../14-distributed/README.md)；这里只标位置，因为读
 `python/sglang/srt/model_executor/model_runner.py` 时最容易漏掉"这里其实有一次 all-reduce"。
 
 | # | 位置 | 代码 | 通信 | 频次 |
@@ -821,7 +821,7 @@ def compute_position_torch(
 attention 的变长 kernel 当下标，一个给 logits 挑最后一行。
 
 一处容易错：**page_size > 1** 时槽号按页分配（`python/sglang/srt/mem_cache/allocation.py:699-715`），
-返回的仍是本轮新 token 的槽号序列，但底层属于刚分配或上次留下的页（第 9 章）。
+返回的仍是本轮新 token 的槽号序列，但底层属于刚分配或上次留下的页（第 10 章）。
 
 ## 七、边界、并发与错误路径
 
@@ -845,7 +845,7 @@ graph"：重置必须排上一轮 forward 之后、本轮之前，换 stream 会
 会挂住。所以 `IDLE` 是一次真实的 forward：`positions` 是空张量
 （`python/sglang/srt/model_executor/forward_batch_info.py:1171`），且走 CUDA graph（`is_cuda_graph()` 认 `IDLE`），
 空跑的开销只是一张图的 replay。`ModelRunnerOutput` 那三个观测字段默认都是 `None`，
-开了 `--enable-return-routed-experts` 才在 forward 末尾插一段 D2H 拷贝（异步做，口径见第 19 章）。
+开了 `--enable-return-routed-experts` 才在 forward 末尾插一段 D2H 拷贝（异步做，口径见第 20 章）。
 
 
 ## 源码坐标
@@ -941,10 +941,10 @@ draft worker 能复用 target 的池、却有自己的图。
 ## 延伸阅读
 
 - [第 7 章 调度器](../07-scheduler/README.md)：`ScheduleBatch` 怎么产生、overlap 如何重叠。
-- [第 9 章 KV 内存池](../09-kv-memory-pool/README.md)：`out_cache_loc` 指向的池怎么
+- [第 10 章 KV 内存池](../10-kv-memory-pool/README.md)：`out_cache_loc` 指向的池怎么
   布局，page_size 如何改变分配粒度。
-- [第 11 章 Attention 后端与算子层](../11-attention-backends/README.md)：`init_forward_metadata`
-  往 `ForwardBatch` 上挂了什么；[第 14 章](../14-model-layers/README.md)：一层的内部结构。
-- [第 12 章 采样与输出](../12-sampling/README.md)：本章边界之后的顺序与语义。
+- [第 12 章 Attention 后端与算子层](../12-attention-backends/README.md)：`init_forward_metadata`
+  往 `ForwardBatch` 上挂了什么；[第 15 章](../15-model-layers/README.md)：一层的内部结构。
+- [第 13 章 采样与输出](../13-sampling/README.md)：本章边界之后的顺序与语义。
 - 官方文档的 "CUDA graph" 与 "PD disagg" 小节，以及 `test/registered/` 下针对
   `model_runner` 与 CUDA graph 的回归用例。

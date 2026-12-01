@@ -1,4 +1,4 @@
-# 第 12 章：采样与输出
+# 第 13 章：采样与输出
 
 模型 forward 出来的是 `[batch, vocab]` 的一堆浮点数。从这堆数到屏幕上出现 "Hello"，
 中间还有四件事：按请求参数改写 logits、抽一个 token、把 token 增量还原成文本、在合适
@@ -12,7 +12,7 @@ UTF-8 字节、跨 token 的 stop string、一次 speculative decode 吐出多�
 增量 detokenize 的边界在哪里。第四，流式输出对象长什么样，为什么不是每个 token
 都发一帧。
 
-不读这一章，读第 10 章时 `model_runner.sample()` 会像一个黑盒；读第 16 章时
+不读这一章，读第 11 章时 `model_runner.sample()` 会像一个黑盒；读第 17 章时
 `grammar_mask` 与 sampling mask 的关系会说不清；排查"输出多/少一个 token"、
 "stop string 被吐出来一半"、"logprobs 和 temperature 对不上"时也没有坐标可查。
 
@@ -39,14 +39,14 @@ UTF-8 字节、跨 token 的 stop string、一次 speculative decode 吐出多�
 
 - [第 6 章 分词与输入处理](../06-input-processing/README.md)：tokenizer 在哪个进程、`GenerateReqInput` 的字段。
 - [第 7 章 调度器](../07-scheduler/README.md)：一个调度步如何产生 `ScheduleBatch`，请求何时被判定结束。
-- [第 10 章 模型执行](../10-model-runner/README.md)：`ForwardBatch` 与 `LogitsProcessorOutput`。
+- [第 11 章 模型执行](../11-model-runner/README.md)：`ForwardBatch` 与 `LogitsProcessorOutput`。
 - 概率论基础：softmax、log-probability、多项式抽样。
 
 ### 本章不深入
 
-- attention 与 lm_head 如何算出 logits：见 [第 11 章](../11-attention-backends/README.md)。
-- grammar 的编译、缓存与 llguidance/outlines 后端：见 [第 16 章](../16-constrained-decoding/README.md)。
-- speculative decoding 的草稿树与接受规则：见第 15 章；本章只讲它在采样与输出侧
+- attention 与 lm_head 如何算出 logits：见 [第 12 章](../12-attention-backends/README.md)。
+- grammar 的编译、缓存与 llguidance/outlines 后端：见 [第 17 章](../17-constrained-decoding/README.md)。
+- speculative decoding 的草稿树与接受规则：见第 16 章；本章只讲它在采样与输出侧
   留下的接口（多 token、`new_accepted_len`、verify 的 mask）。
 - SSE/HTTP 协议细节：见第 4 章《服务与入口层》。
 
@@ -83,12 +83,12 @@ UTF-8 字节、跨 token 的 stop string、一次 speculative decode 吐出多�
 7. detokenizer 用每个请求的 `DetokenizeState` 做增量解码，生成 `BatchStrOutput`；
 8. `TokenizerManager` 把 `BatchStrOutput` 转成 SSE chunk，HTTP 层写给客户端。
 
-图 12-1 把这条链画成时序，并用 ①—⑨ 编号；正文第 5 步的 sampler 内部在图里拆成
+图 13-1 把这条链画成时序，并用 ①—⑨ 编号；正文第 5 步的 sampler 内部在图里拆成
 ⑤ softmax、⑥ 截断、⑦ 抽样，正文第 4 步的 watermark/custom/sanitize 合并为 ④。
 
-![图 12-1 一次 decode 步从 logits 到 SSE chunk 的数据流（④ 合并 watermark/custom/sanitize）](img/fig-1-sampling-flow.svg)
+![图 13-1 一次 decode 步从 logits 到 SSE chunk 的数据流（④ 合并 watermark/custom/sanitize）](img/fig-1-sampling-flow.svg)
 
-图 12-1 一次 decode 步从 logits 到 SSE chunk 的数据流（④ 合并 watermark/custom/sanitize）
+图 13-1 一次 decode 步从 logits 到 SSE chunk 的数据流（④ 合并 watermark/custom/sanitize）
 
 这张图有一个地方容易看错：模型 forward 只产出 logits，penalty、grammar、bias 都不是
 模型的一部分，而是采样管线在 logits 上做的原地改写。`Sampler.forward` 的 docstring
@@ -106,12 +106,12 @@ before the sampler"（`sampler.py:153-157`）。所以"采样"在 SGLang 里是�
 - `sampling_pipeline.py` 写下 stage 顺序；`layers/sampler.py` 做 softmax/截断/抽样。
 - `detokenizer_manager.py`：增量解码与 stop trim，独立进程。
 
-图 12-2 把这些工作按 host / device 分开：grammar 的自动机匹配、停止判定、detokenize
+图 13-2 把这些工作按 host / device 分开：grammar 的自动机匹配、停止判定、detokenize
 都在 CPU；逐 token 的 mask、penalty、softmax、抽样在 GPU。
 
-![图 12-2 采样链路的 host / device 分工](img/fig-2-host-device.svg)
+![图 13-2 采样链路的 host / device 分工](img/fig-2-host-device.svg)
 
-图 12-2 采样链路的 host / device 分工
+图 13-2 采样链路的 host / device 分工
 
 ## 二、关键数据结构
 
@@ -462,7 +462,7 @@ processor 放在 bias 后，等于规定：**系统级约束先于用户级偏�
 
 grammar 只改 logits 的支撑集，不碰采样 kernel；采样仍然是在被 mask 过的分布上做
 普通的 top-p/top-k/多项式抽样。细节（自动机如何推进、`grammar_manager` 如何在 host
-上 accept token、verify 时如何对 draft tree 建 mask）留给第 16 章。这里只需记住一个
+上 accept token、verify 时如何对 draft tree 建 mask）留给第 17 章。这里只需记住一个
 后果：**有 grammar 时 TP 各 rank 必须同步 token id**，见步骤 8。
 
 ### 步骤 7：logit_bias 的存储与 apply
@@ -897,4 +897,4 @@ token id 可能不同。`_sync_token_ids_across_tp` 用 MIN all-reduce 强制一
   verify 共用 stage 顺序的设计说明。
 - `python/sglang/srt/layers/sampler.py` 的 `top_k_top_p_min_p_sampling_from_probs_torch`：
   纯 PyTorch 参考实现，适合对照 kernel 语义。
-- [第 16 章 约束解码与输出解析](../16-constrained-decoding/README.md)：draft tree mask。
+- [第 17 章 约束解码与输出解析](../17-constrained-decoding/README.md)：draft tree mask。

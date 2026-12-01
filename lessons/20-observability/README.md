@@ -1,4 +1,4 @@
-# 第 19 章：可观测性与性能
+# 第 20 章：可观测性与性能
 
 一个服务"变慢了"，可能慢在六个完全不同的地方：请求在网关排了 80 ms；tokenize
 花了 5 ms；scheduler 的等待队列太长；prefill 的 chunk 太小；decode 的 KV 池快满导致
@@ -45,7 +45,7 @@ tokenize）；拿两次不同参数的 benchmark 数字直接比较；看到 `/m
   → Scheduler → Worker → Detokenizer 的进程边界。
 - [第 7 章 调度器](../07-scheduler/README.md)：`event_loop_overlap`、prefill/decode
   批、chunked prefill。
-- [第 9 章 KV 内存池](../09-kv-memory-pool/README.md)：`token_usage`、
+- [第 10 章 KV 内存池](../10-kv-memory-pool/README.md)：`token_usage`、
   `kv_available_tokens` 的含义。
 - 知道 Prometheus 的 counter/gauge/histogram 与分位数（p50/p99）的区别即可。
 
@@ -53,7 +53,7 @@ tokenize）；拿两次不同参数的 benchmark 数字直接比较；看到 `/m
 
 - OpenTelemetry trace 的 span 树与 OTLP 导出，只提入口，不展开。
 - 各模型的 MFU 估算公式（`enable_mfu_metrics`），只在日志字段里点名。
-- 性能回归的 CI 判定（`test/registered/perf/`）留给第 20 章。
+- 性能回归的 CI 判定（`test/registered/perf/`）留给第 21 章。
 - profiler 的 kernel 级分析见 `docs/docs/developer_guide/benchmark_and_profiling`。
 
 ## 术语先行
@@ -104,18 +104,18 @@ SGLang 的请求计时分两套结构，分别在两个进程：
   Decode: prealloc_queue -> transfer_queue -> wait_queue -> forward -> completion
   ```
 
-  PD 下这两条链怎么被拆开、各自有哪些队列，见[第 18 章 §2.4](../18-disaggregation-hicache/README.md)。
+  PD 下这两条链怎么被拆开、各自有哪些队列，见[第 19 章 §2.4](../19-disaggregation-hicache/README.md)。
 
 **为什么不能合并成一套**：两个进程的 `perf_counter()` 起点不同，绝对值不可比；
 跨进程只传**派生量**（`SchedulerOutputTimeStats` 里的 `queue_time`、
 `forward_entry_time` 转成 realtime、`prefill_finished_time`），由 API 侧拼进
 `meta_info` 的 TTFT 分解（`python/sglang/srt/observability/req_time_stats.py:547-576`）。
 
-图 19-1 把一次请求的时间戳、聚合器与导出点画在一起。
+图 20-1 把一次请求的时间戳、聚合器与导出点画在一起。
 
-![图 19-1 指标采集点：时间戳、聚合器与导出](img/fig-1-arch.svg)
+![图 20-1 指标采集点：时间戳、聚合器与导出](img/fig-1-arch.svg)
 
-图 19-1 指标采集点：时间戳、聚合器与导出。
+图 20-1 指标采集点：时间戳、聚合器与导出。
 
 ### 1.2 六个核心量的公式
 
@@ -137,12 +137,12 @@ ITL 的实现要注意"一个 chunk 可能含多个 token"：投机解码一次�
 bucket（`python/sglang/srt/observability/metrics_collector.py:2290-2312`）。如果直接拿 chunk 间隔当 ITL，会把
 投机解码的收益算没。
 
-图 19-2 把一次请求的时间切片与指标映射画成时序：哪些点进 TTFT、哪些点进 ITL、
+图 20-2 把一次请求的时间切片与指标映射画成时序：哪些点进 TTFT、哪些点进 ITL、
 哪一段是 TPOT 的分子。
 
-![图 19-2 一次请求的时间切片与指标映射](img/fig-2-flow.svg)
+![图 20-2 一次请求的时间切片与指标映射](img/fig-2-flow.svg)
 
-图 19-2 一次请求的时间切片与指标映射。
+图 20-2 一次请求的时间切片与指标映射。
 
 ### 1.3 采集点在哪
 
@@ -804,6 +804,6 @@ TTFT 包含 tokenize、排队、prefill、KV 传输（PD）、首包组包。`pr
 - `docs/docs/developer_guide/bench_serving`：`bench_serving` 的完整参数与数据集。
 - `docs/docs/advanced_features/hicache_best_practices`：命中率与容量的关系。
 - [第 7 章 调度器](../07-scheduler/README.md)：`ScheduleBatch` 与 overlap 的执行模型。
-- [第 18 章 P/D 与 HiCache](../18-disaggregation-hicache/README.md)：PD 各阶段
+- [第 19 章 P/D 与 HiCache](../19-disaggregation-hicache/README.md)：PD 各阶段
   （bootstrap/transfer/prepare/waiting）的语义。
-- [第 20 章 工程实践](../20-engineering/README.md)：性能回归测试与 CI 分层。
+- [第 21 章 工程实践](../21-engineering/README.md)：性能回归测试与 CI 分层。

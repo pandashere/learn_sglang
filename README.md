@@ -70,20 +70,20 @@ DSH 需要登录时，把 `dsh web` 打印的带 `?token=` 的 URL 粘进面板�
 
 ```text
 http://localhost:8000/?doc=lessons/07-scheduler/README.md
-http://localhost:8000/?panel=off&doc=lessons/08-radix-cache/README.md
+http://localhost:8000/?panel=off&doc=lessons/09-radix-cache/README.md
 ```
 
 ## 图：预渲染 SVG + 动画
 
 本课程不使用字符画。全部结构图/流程图由 `tools/diagram.py` 生成 SVG：
 
-- `flow`：数据流时序图，圆点沿箭头移动，表示数据在组件间流动（54 张图里 23 张动画）；
+- `flow`：数据流时序图，圆点沿箭头移动，表示数据在组件间流动（55 张图里 24 张动画）；
 - `arch`：分层/组件图（静态）；
 - `tree`：树结构（Radix tree、调度队列等）。
 
 ```bash
-python3 tools/diagram.py lessons/08-radix-cache/img/fig-1.spec.json \
-    -o lessons/08-radix-cache/img/fig-1.svg
+python3 tools/diagram.py lessons/09-radix-cache/img/fig-1.spec.json \
+    -o lessons/09-radix-cache/img/fig-1.svg
 python3 tools/diagram.py --validate
 ```
 
@@ -101,7 +101,7 @@ python3 tools/diagram.py --validate
 learn_sglang/
 ├── README.md               你在这里
 ├── AGENTS.md               在本仓库工作的 agent 约定
-├── lessons/                21 章正文（一目录一章，含 img/ 图）
+├── lessons/                22 章正文（一目录一章，含 img/ 图）
 │   ├── README.md           课程总目录与阅读路径
 │   ├── 00..03              全局：指南 / 全景 / 亮点 / 端到端
 │   ├── 04..06              服务：入口 / 参数 / 输入

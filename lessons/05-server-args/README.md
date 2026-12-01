@@ -9,9 +9,10 @@
 shell 变成运行时组件手里的值；`ModelConfig` 为什么要在 `ServerArgs` 之外再造一层
 HF 配置适配。不读它的典型症状：改了参数但行为没变（被 hook 覆盖）；报错提到某字段
 却搜不到定义（在 `fields/`）；两个参数冲突而不知谁让路（解析顺序决定）；换台机器
-就 OOM（`--mem-fraction-static` 按显存算）。**急着查字段的读者可以直接跳到 §4.5**
-那张 8 行速查表。分工：第 4 章讲 HTTP 协议如何变成一次 `Engine.generate`，本章讲那次
-调用携带的**配置**从哪来、被谁改写；组件怎么用这些参数工作，从第 6 章开始展开。
+就 OOM（`--mem-fraction-static` 按显存算）。**急着查字段的读者可以直接看开头的速查表**。
+
+分工：第 4 章讲 HTTP 协议如何变成一次 `Engine.generate`，本章讲那次调用携带的
+**配置**从哪来、被谁改写；组件怎么用这些参数工作，从第 6 章开始展开。
 
 ## 本课定位
 
@@ -43,8 +44,8 @@ HF 配置适配。不读它的典型症状：改了参数但行为没变（被 h
 ### 本章不深入
 
 - 单个参数的**性能含义**（page size 与 KV 池布局、chunked prefill 与 TTFT）留给
-  [第 7 章](../07-scheduler/README.md)、[第 9 章](../09-kv-memory-pool/README.md)、
-  [第 11 章](../11-attention-backends/README.md)。
+  [第 7 章](../07-scheduler/README.md)、[第 10 章](../10-kv-memory-pool/README.md)、
+  [第 12 章](../12-attention-backends/README.md)。
 - 命名空间读权限审计（`SGLANG_ROLE_NAMESPACES`）与全量 40 多个 hook 的条件分支：
   前者是运维话题，后者会变成源码复述，本章只挑能说明机制的例子。
 
@@ -57,6 +58,25 @@ HF 配置适配。不读它的典型症状：改了参数但行为没变（被 h
 | 解析 | resolution | 按依赖顺序补默认值、做推导、做校验的一次性过程 | `python/sglang/srt/server_args.py:266` |
 | hook | handler | 一个只做一件事的解析步骤，如 `handle_hicache` | `python/sglang/srt/arg_groups/hicache_hook.py` |
 | 声明 | declare | 把解析决策记进 `_resolved_overrides`，附来源名 | `python/sglang/srt/arg_groups/overrides.py:111` |
+
+## 速查：8 个关键字段（可跳读）
+
+| CLI | 字段（命名空间） | 默认值来源 | 谁读 | 一句话语义 |
+|---|---|---|---|---|
+| `--tp-size` | `tp_size`（parallel） | 声明默认 `1` | 所有进程 | 张量并行宽度；决定起几个 Scheduler |
+| `--mem-fraction-static` | `mem_fraction_static`（schedule） | hook 按显存算 | Scheduler / KV 池 | 权重 + KV 池占显存的比例 |
+| `--max-running-requests` | `max_running_requests`（schedule） | `None`，下游按图/池定 | Scheduler 准入 | 同时运行的请求上限，也换算成请求池行数 |
+| `--chunked-prefill-size` | `chunked_prefill_size`（schedule） | `None`，按后端/模型定 | Scheduler | 一个 prefill chunk 的 token 上限，`-1` 关闭 |
+| `--page-size` | `page_size`（schedule） | `1`（MUSA / ROCm 5D 为 64） | KV 池 / 分配器 | 一个 page 覆盖多少 token |
+| `--attention-backend` | `attention_backend`（exec.kernel） | 探测（4.4） | 每个 attention 层 | prefill / decode 的 attention kernel 族 |
+| `--enable-hierarchical-cache` | `enable_hierarchical_cache`（memory） | 声明默认 `False` | HiCache 层 | 是否启用 host/disk 分层 KV |
+| `--speculative-algorithm` | `speculative_algorithm`（spec） | `None` | Scheduler / draft worker | 投机解码算法（EAGLE/NGRAM/DFLASH/…） |
+
+`--enable-hierarchical-cache` 的别名是 `--enable-hicache`
+（`python/sglang/srt/arg_groups/fields/memory.py:109-111`）。`--speculative-algorithm`
+是 `Optional[str]` 而非 `Literal`，因为插件可 `SpeculativeAlgorithm.register` 注册
+算法——"choices 动态化"必须手写 argparse。`--max-running-requests` 留 `None` 也不只是
+调度语义：它最终变成请求池行数（`python/sglang/srt/mem_cache/kv_cache_configurator.py:191-201`）。
 
 ## 一、模块总览：配置系统在启动链上的位置
 
@@ -562,25 +582,6 @@ def _attention_backend_default(view: Any) -> dict:
 模型配置探测。探测结果写日志，所以"我的后端是哪来的"总有答案，但答案在启动日志
 里，不在命令行里。
 
-### 4.5 8 个关键字段速查
-
-| CLI | 字段（命名空间） | 默认值来源 | 谁读 | 一句话语义 |
-|---|---|---|---|---|
-| `--tp-size` | `tp_size`（parallel） | 声明默认 `1` | 所有进程 | 张量并行宽度；决定起几个 Scheduler |
-| `--mem-fraction-static` | `mem_fraction_static`（schedule） | hook 按显存算 | Scheduler / KV 池 | 权重 + KV 池占显存的比例 |
-| `--max-running-requests` | `max_running_requests`（schedule） | `None`，下游按图/池定 | Scheduler 准入 | 同时运行的请求上限，也换算成请求池行数 |
-| `--chunked-prefill-size` | `chunked_prefill_size`（schedule） | `None`，按后端/模型定 | Scheduler | 一个 prefill chunk 的 token 上限，`-1` 关闭 |
-| `--page-size` | `page_size`（schedule） | `1`（MUSA / ROCm 5D 为 64） | KV 池 / 分配器 | 一个 page 覆盖多少 token |
-| `--attention-backend` | `attention_backend`（exec.kernel） | 探测（4.4） | 每个 attention 层 | prefill / decode 的 attention kernel 族 |
-| `--enable-hierarchical-cache` | `enable_hierarchical_cache`（memory） | 声明默认 `False` | HiCache 层 | 是否启用 host/disk 分层 KV |
-| `--speculative-algorithm` | `speculative_algorithm`（spec） | `None` | Scheduler / draft worker | 投机解码算法（EAGLE/NGRAM/DFLASH/…） |
-
-`--enable-hierarchical-cache` 的别名是 `--enable-hicache`
-（`python/sglang/srt/arg_groups/fields/memory.py:109-111`）。`--speculative-algorithm`
-是 `Optional[str]` 而非 `Literal`，因为插件可 `SpeculativeAlgorithm.register` 注册
-算法——"choices 动态化"必须手写 argparse。`--max-running-requests` 留 `None` 也不只是
-调度语义：它最终变成请求池行数（`python/sglang/srt/mem_cache/kv_cache_configurator.py:191-201`）。
-
 ## 五、校验与推导的两个真实例子
 
 ### 5.1 静默推导：MIS 关掉 chunked prefill 与 radix cache
@@ -847,4 +848,4 @@ attention 层、KV 池与 CUDA Graph 的静态形状同时使用。
 - 解析顺序的"为什么"：`python/sglang/srt/arg_groups/pipeline.py` 里每个 hook 上方的注释，是这套
   设计最集中的文档；读权限审计见 `python/sglang/srt/runtime_context.py` 的 `ROLE_NAMESPACE_SETS`。
 - 参数对性能的影响：[第 7 章 调度器](../07-scheduler/README.md)、
-  [第 9 章 KV 内存池](../09-kv-memory-pool/README.md)。
+  [第 10 章 KV 内存池](../10-kv-memory-pool/README.md)。

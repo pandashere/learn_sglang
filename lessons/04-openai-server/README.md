@@ -67,9 +67,9 @@ OpenAI SDK 客户端都会挂。读这一层的正确姿势不是"看它怎么�
 |---|---|
 | `ServerArgs` 每个参数的含义与解析 | [第 5 章 配置系统](../05-server-args/README.md) |
 | chat template 渲染、多模态 processor | [第 6 章 输入处理](../06-input-processing/README.md) |
-| 工具调用与结构化输出的解析 | [第 16 章 约束解码](../16-constrained-decoding/README.md) |
-| `sgl-router` 的路由算法与 P/D 桶 | [第 13 章 分布式并行](../13-distributed/README.md) |
-| 指标中间件采集了什么 | 第 19 章 可观测性与性能 |
+| 工具调用与结构化输出的解析 | [第 17 章 约束解码](../17-constrained-decoding/README.md) |
+| `sgl-router` 的路由算法与 P/D 桶 | [第 14 章 分布式并行](../14-distributed/README.md) |
+| 指标中间件采集了什么 | 第 20 章 可观测性与性能 |
 | gRPC proto 与 Rust server 的实现 | `proto/sglang/api/`、`python/sglang/srt/rust_server/`（只点名） |
 
 ## 术语先行
@@ -344,7 +344,7 @@ lifespan 里有三类动作，顺序固定：
 | `stop` | `str` 或 `List[str]` | `SamplingParams.stop` → `normalize()` 后变 `stop_strs` |
 | `logprobs` / `top_logprobs` | `bool` / `int` | `GenerateReqInput.return_logprob` / `top_logprobs_num` |
 | `n` / `seed` / `logit_bias` | `int` / `int` / `Dict[str,float]` | `SamplingParams.n` / `.sampling_seed` / `.logit_bias` |
-| `tools` / `tool_choice` | 结构化工具 | 既进模板，也进 tool-call 解析器（第 16 章） |
+| `tools` / `tool_choice` | 结构化工具 | 既进模板，也进 tool-call 解析器（第 17 章） |
 | `response_format` | `ResponseFormat` | 约束解码的 grammar / structural tag |
 | `stream_options.include_usage` | `bool` | 是否在流末尾多发一个 usage-only 帧 |
 | `return_hidden_states` / `return_routed_experts` / `return_token_ids` 等 | SGLang 扩展 | 直通 `GenerateReqInput` 同名字段 |
@@ -791,7 +791,7 @@ disconnect events"。BaseHTTPMiddleware 会缓冲 `receive`，SSE 场景下客�
    进程，放在 N 个 SGLang 实例前面做路由与 P/D 桶。
 
 前两种在本章点到为止；第三种的路由算法与部署形态在
-[第 13 章](../13-distributed/README.md)与 `sgl-router/ARCHITECTURE.md`。
+[第 14 章](../14-distributed/README.md)与 `sgl-router/ARCHITECTURE.md`。
 
 ### 5.3 其它协议入口
 

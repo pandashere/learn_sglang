@@ -1,4 +1,4 @@
-# 第 8 章：RadixAttention 与前缀缓存
+# 第 9 章：RadixAttention 与前缀缓存
 
 同一个 system prompt 被一万个请求复用，如果每个请求都为它在显存里单独存一份 KV，这一万份
 字节是完全相同的。前缀缓存（prefix caching）要做的事只有一句：**把"某段 token 序列的 KV"
@@ -10,11 +10,11 @@
 三者互不破坏；`page_size`、`lock_ref`、分叉形态怎么把"理论上能命中"变成"实际命中多少"。
 
 不读它会卡在三处：第 7 章的 `prefix_lens`、`num_matched_prefix_tokens`、cache-aware 排序
-（LPM）看起来只是数字，不知道它们来自一次树上游走；第 9 章的 `free_segment`、`lock_ref` 保护
-的是哪块显存说不清；第 18 章"设备层树 + 主机层树"会被当成两个不相干的东西。
+（LPM）看起来只是数字，不知道它们来自一次树上游走；第 10 章的 `free_segment`、`lock_ref` 保护
+的是哪块显存说不清；第 19 章"设备层树 + 主机层树"会被当成两个不相干的东西。
 
 和上一章的分工：第 7 章讲**谁决定跑哪些请求**，本章讲**这些请求的 KV 从哪来、算完存哪**；和第
-9 章的分工：本章只关心"树里存 slot 号"，slot 怎么映射到显存、容量怎么算是下一章。
+10 章的分工：本章只关心"树里存 slot 号"，slot 怎么映射到显存、容量怎么算是下一章。
 
 ## 本课定位
 
@@ -40,8 +40,8 @@
 
 ### 本章不深入
 
-- slot 号到显存偏移的换算、池容量怎么定：第 9 章。
-- HiCache 主机层、L3 存储、`load_back` 全流程：第 18 章；本章只在 §四 点名接口。
+- slot 号到显存偏移的换算、池容量怎么定：第 10 章。
+- HiCache 主机层、L3 存储、`load_back` 全流程：第 19 章；本章只在 §四 点名接口。
 - 淘汰策略的细节（TLRU / SLRU / state_cost 的动机与调参）：本章只讲接口与优先级语义。
 - 投机解码、结构化输出对树的特殊要求：第 15、16 章。
 
@@ -59,33 +59,33 @@
 | 命名空间 | `extra_key` | 区分 LoRA 适配器 / 不同缓存域，参与建树与匹配 | `RadixKey.extra_key` |
 | 页 | page | KV 分配与树粒度的对齐单位，`page_size` 个 token | `CacheInitParams.page_size` |
 | 逻辑页宽 | `logical_page_size` | 分配器实际页宽，CP/DCP 下比 `page_size` 更宽 | `radix_cache.py:303-314` |
-| slot | slot | KV 池里"一行"的编号，`out_cache_loc` 的元素；一行多大、谁分配见第 9 章 | `token_to_kv_pool_allocator` |
+| slot | slot | KV 池里"一行"的编号，`out_cache_loc` 的元素；一行多大、谁分配见第 10 章 | `token_to_kv_pool_allocator` |
 | 缓存盐 | `cache_salt` | 请求携带的第二个隔离维度，与 `extra_key` 同级但由请求设置 | `RadixKey.cache_salt` |
 
 ## 一、模块总览：它在系统里的位置
 
 前缀缓存是 Scheduler 手里的一件数据结构。它对外只有五个动词：匹配（`match_prefix`）、插入
 （`insert`）、检查点（`checkpoint`）、淘汰（`evict`）、加减锁（`inc_lock_ref` /
-`dec_lock_ref`）。它自己**不分配任何显存**——所有 slot 来自第 9 章的 `TokenToKVPoolAllocator`，
+`dec_lock_ref`）。它自己**不分配任何显存**——所有 slot 来自第 10 章的 `TokenToKVPoolAllocator`，
 树只记"哪段 token 用了哪些 slot"。
 
 它也不决定"要不要用缓存"：是否启用由 `--disable-radix-cache`（落到 `CacheInitParams.disable`）
 在启动时定死；命中多少只影响本次预填充要算多少 token。
 
-图 8-1 是树的形状。注意三件事：节点的 `key` 是**一段** token 而不是一个 token；`value` 是与
+图 9-1 是树的形状。注意三件事：节点的 `key` 是**一段** token 而不是一个 token；`value` 是与
 这段等长的 slot 号序列，图里用 `v[a:b]` 标出该段占的区间（长度即 token 数，全树互不重叠）；
 根节点 `key` 为空、`lock_ref` 恒为 1，黄色节点表示它正被某个运行中的请求读着。
 
-![图 8-1 Radix tree 的节点、边与公共前缀](img/fig-1-tree.svg)
+![图 9-1 Radix tree 的节点、边与公共前缀](img/fig-1-tree.svg)
 
-图 8-1 Radix tree 的节点、边与公共前缀
+图 9-1 Radix tree 的节点、边与公共前缀
 
-图 8-2 把"未命中 → 插入 → 另一个请求命中"的回路画成时序，对应 §三 的六个步骤，圆点的移动
+图 9-2 把"未命中 → 插入 → 另一个请求命中"的回路画成时序，对应 §三 的六个步骤，圆点的移动
 方向就是数据（`RadixKey`、`MatchResult`、slot 张量）的流动方向。
 
-![图 8-2 一次 match_prefix → insert → 命中的完整回路](img/fig-2-hit-flow.svg)
+![图 9-2 一次 match_prefix → insert → 命中的完整回路](img/fig-2-hit-flow.svg)
 
-图 8-2 一次 match_prefix → insert → 命中的完整回路
+图 9-2 一次 match_prefix → insert → 命中的完整回路
 
 ### 省 KV 到底省在哪里
 
@@ -111,12 +111,12 @@ def _prefix_kv_indices(batch: ScheduleBatch, req: Req) -> torch.Tensor:
 （这批 slot 只分配过一次）。第二层才是难点——它要求"一段 KV 可被多个请求同时读到"，于是
 必须有引用计数，于是有了 `lock_ref`。
 
-图 8-2 的最后一步 `free_segment` 不是"插入时总会退一段"。`alloc_for_extend` 只为
+图 9-2 的最后一步 `free_segment` 不是"插入时总会退一段"。`alloc_for_extend` 只为
 `extend_num_tokens` 分配（`python/sglang/srt/mem_cache/allocation.py:425-433`）：命中前缀的 slot
 是从树里读来写进行里的，从不重新分配。真正会退的是**同批并发**——同一批里两个请求算出同一段新
 前缀，先插的那个让树接管，后插的 `insert` 会发现这段已在树里，于是把自己重复的那份还回池；
 `_insert_cache` 的 docstring 原话就是 "free the duplicates it exposed"。正常单请求路径上这段区间
-为空（第 9 章 §三 第 5 步会再对一次账）。
+为空（第 10 章 §三 第 5 步会再对一次账）。
 
 可退回的区间就是 `[cache_protected_len, result.prefix_len)`
 （`python/sglang/srt/mem_cache/radix_cache.py:509-512`）：左端是树已接管的长度，右端是插入时树
@@ -258,7 +258,7 @@ class TreeNode:
 | `hash_value` | 懒计算（发 KV 事件时） | 事件记录、分裂时切分 | 与 `value` 等长；`None` 表示未算 |
 
 `evicted` 等于 `value is None`。纯设备树里 `evict` 是**把叶子从父节点的 children 摘掉**
-（`_delete_leaf`），所以树上节点的 `value` 一直不是 `None`，它真正用武之地是第 18 章的分层树
+（`_delete_leaf`），所以树上节点的 `value` 一直不是 `None`，它真正用武之地是第 19 章的分层树
 （设备值被搬走、节点留作"主机层地址簿"，那时才为真）。
 
 ### RadixCache 的字段与四个总不变量
@@ -285,9 +285,9 @@ class TreeNode:
 `page_size` 与 `logical_page_size` 是两个量：前者是**树粒度**（键对齐、子键取几元组由它决
 定），后者是**分配器页宽**（CP/DCP 下等于 `page_size × cp_size`）。释放路径用后者
 （`free_segment` 要求 `start_pos % logical_page_size == 0`），建树路径用前者；把两者当一个数
-是读这段最常见的错误。CP 是上下文并行、DCP 是解码上下文并行（[第 13 章](../13-distributed/README.md)）：
+是读这段最常见的错误。CP 是上下文并行、DCP 是解码上下文并行（[第 14 章](../14-distributed/README.md)）：
 它们把一条序列切到多个 rank 上算，于是一个逻辑页在分配器眼里有 `cp_size` 个物理页那么宽，释放
-必须按加宽后的页对齐。`page_size` 的三种角色（树粒度 / 分配器页宽 / 释放单位）在第 9 章 §4.3 的
+必须按加宽后的页对齐。`page_size` 的三种角色（树粒度 / 分配器页宽 / 释放单位）在第 10 章 §4.3 的
 表里一次对齐。
 
 1. **`evictable_size_ + protected_size_ == total_size()`**：`total_size()` 从根开始累加每段
@@ -451,12 +451,12 @@ node.children.keys()` 而不是 `in node.children`**：后者是 `defaultdict(Tr
 匹配完成后 `prefix_lens` 就是各请求的 `req.prefix_len`。分配时只为自己未命中的部分要 slot：
 无页模式是 `alloc_token_slots(num_tokens)`（`num_tokens` 已是 `sum(seq_len - prefix_len)`），
 有页模式是 `alloc_extend`（读 `prefix_lens` 与 `last_loc`，从每个请求最后一个已分配页继续）。
-细节在第 9 章，这里只需记住：**命中长度决定了本次要分配多少 slot，也决定了本次 forward 要
+细节在第 10 章，这里只需记住：**命中长度决定了本次要分配多少 slot，也决定了本次 forward 要
 算多少 token**。
 
 ### 第 3 步：插入（把这次算的挂上树）
 
-`insert` 是薄壳，工作都在 `_insert_helper`；命中长度如何变成分配量见第 9 章的
+`insert` 是薄壳，工作都在 `_insert_helper`；命中长度如何变成分配量见第 10 章的
 `alloc_for_extend`——它只为自己没命中的那段要 slot。
 
 `python/sglang/srt/mem_cache/radix_cache.py:433-453`
@@ -681,14 +681,14 @@ len(radix_key)` 自洽。**这次重写请求行是关键**：把行里"自己�
 对外层，`BasePrefixCache.lock` / `unlock` 把结果包成 `TreeLock` 收据，解锁时把收据传回去，
 这样统一树（§四 4.5）才有地方放"分段解锁"的额外信息。
 
-七步走完，图 8-3 把"谁调哪个动词"收成一张图。caller 两格是调度侧的 `schedule_policy`（排序时预
+七步走完，图 9-3 把"谁调哪个动词"收成一张图。caller 两格是调度侧的 `schedule_policy`（排序时预
 匹配，只为算 `num_matched_prefix_tokens`）与退出路径的 `release_kv_cache`（它依次调 `checkpoint`
 → `free_kv_row` → `unlock`）；蓝色虚线那条就是本步的 `req_to_token_pool.write`——命中的 slot 被
 写进请求行。
 
-![图 8-3 RadixCache 在请求路径上的三个接口面](img/fig-3-interfaces.svg)
+![图 9-3 RadixCache 在请求路径上的三个接口面](img/fig-3-interfaces.svg)
 
-图 8-3 RadixCache 在请求路径上的三个接口面
+图 9-3 RadixCache 在请求路径上的三个接口面
 
 ## 四、实现细节与设计取舍
 
@@ -804,7 +804,7 @@ class PureSWARadixCache(RadixCache):
 每步带一批 `CacheAction` 让外层执行。**`@rank_consensus`**：插入/淘汰必须在 TP/PP 各 rank 上
 一致，否则各 rank 前缀长度不同、后续 allocation 错位。
 
-不必理解这些机制的内部（第 18 章），只需知道：**`RadixCache` 是单组件单后端基线实现，
+不必理解这些机制的内部（第 19 章），只需知道：**`RadixCache` 是单组件单后端基线实现，
 `UnifiedRadixCache` 是面向多组件 + 分层存储的通用实现**，两者对外五个动词一样，调度器无需分支。
 
 ### 4.6 命中率的五个影响因素
@@ -813,7 +813,7 @@ class PureSWARadixCache(RadixCache):
    `child_key`，连共享节点都不会发生；多 LoRA 部署时这是主要损耗来源。
 2. **`page_size` 与尾部对齐**。见 4.1、4.2：不足一页的增量不进树。
 3. **锁住的节点**。被锁的节点不被淘汰，这**提高**了下一次还能命中的概率；但它把可回收池变小，
-   紧张时会逼出"提前淘汰未锁分支"甚至拒绝新请求（第 9 章）。
+   紧张时会逼出"提前淘汰未锁分支"甚至拒绝新请求（第 10 章）。
 4. **分叉形态**。树按"首页相同"分桶，一个大 prompt 下挂几百个分支时匹配先在根的 children 里查
    一次（字典查找）；真正成本是 `path_device_indices` 的 `torch.cat` 与切点数。
 5. **淘汰压力**。LRU 下"最久未访问的叶"先走，`last_access_time` 的刷新时机决定周期性负载是否
@@ -836,7 +836,7 @@ class PureSWARadixCache(RadixCache):
 
 **OOM**：树自己不抛 OOM。分配失败由分配器返回 `None`，再由 `alloc_token_slots`
 （`python/sglang/srt/mem_cache/allocation.py:197-216`）抛 `RuntimeError`；在那之前调度器已试过
-`tree_cache.evict_for_alloc(...)`，淘汰完还不够才抛错。细节在第 9 章。
+`tree_cache.evict_for_alloc(...)`，淘汰完还不够才抛错。细节在第 10 章。
 
 **并发**：树不是线程安全的——`last_access_time`、`evictable_leaves`、`children` 都在无锁情况下
 被改写，而它只在 Scheduler 的事件循环（§三 第 1 步点过名）里被调用。TP 各 rank 有自己的
@@ -946,5 +946,5 @@ Scheduler 和树，一致性由 `@rank_consensus`（统一树）或"输入相同
   前缀共享的原始描述）。
 - 源码里的历史线索：`base_prefix_cache.py` 中 `resolve_node_handle` 的
   `TODO(Jialin): Remove after the Unified Radix Cache split`——统一树迁移尚未收尾。
-- 相邻章节：[第 9 章 KV 内存池与分配](../09-kv-memory-pool/README.md)（slot 从哪来）、
-  第 18 章 分离式与 HiCache（主机层树）。
+- 相邻章节：[第 10 章 KV 内存池与分配](../10-kv-memory-pool/README.md)（slot 从哪来）、
+  第 19 章 分离式与 HiCache（主机层树）。

@@ -40,10 +40,10 @@ batch、抢占全在[第 7 章](../07-scheduler/README.md)。
 
 ### 本章不深入
 
-- 采样器怎么用 `sampling_params`：见[第 12 章](../12-sampling/README.md)。
+- 采样器怎么用 `sampling_params`：见[第 13 章](../13-sampling/README.md)。
 - 多模态 encoder 怎么跑、特征怎么进 forward：见
-  [第 17 章](../17-multimodal-lora/README.md)。
-- 输出侧增量 detokenize 与 stop 判定：见[第 12 章](../12-sampling/README.md)。
+  [第 18 章](../18-multimodal-lora/README.md)。
+- 输出侧增量 detokenize 与 stop 判定：见[第 13 章](../13-sampling/README.md)。
 
 ## 术语先行
 
@@ -84,9 +84,9 @@ batch、抢占全在[第 7 章](../07-scheduler/README.md)。
 图 6-2 TokenizerManager 的职责边界
 
 值得强调的是"不做"里的第一条：grammar 编译与 sampling mask 构建在
-[第 16 章](../16-constrained-decoding/README.md)，因为那需要知道每个请求的
-输出进度；logits 与采样在[第 10 章](../10-model-runner/README.md) 与
-[第 12 章](../12-sampling/README.md)；增量 detokenize 在
+[第 17 章](../17-constrained-decoding/README.md)，因为那需要知道每个请求的
+输出进度；logits 与采样在[第 11 章](../11-model-runner/README.md) 与
+[第 13 章](../13-sampling/README.md)；增量 detokenize 在
 `DetokenizerManager`。TokenizerManager 只保证"发出去的东西是对的"。
 
 ## 二、两类请求结构
@@ -183,7 +183,7 @@ ZMQ 仍要编码/拷贝一次）；`sampling_params` 从 dict 变成 `SamplingPa
 表中"消失"的字段是一类重要信号：`image_data` 不进 Scheduler，因为 Scheduler
 不需要知道图从哪来，只需要知道"有几个 image token、特征张量在哪"。反过来，
 `time_stats` 是新增的——它让分阶段的耗时统计能跟着请求流动，见
-[第 19 章 可观测性与性能](../19-observability/README.md)。
+[第 20 章 可观测性与性能](../20-observability/README.md)。
 
 ## 三、主流程逐步拆解
 
@@ -436,7 +436,7 @@ cannot drift" 说明了动机：HF processor 会重新 tokenize 整段文本，�
 三步各有分工：`normalize(tokenizer)` 把 stop 字符串、stop token id 统一成 id
 集合（需要 tokenizer）；`verify(vocab_size)` 检查 `top_k`、`min_p`、`logit_bias`
 的键是否落在词表内。这两步必须在这里做，因为 Scheduler 与 worker 手里没有
-tokenizer。细节留给[第 12 章](../12-sampling/README.md)。
+tokenizer。细节留给[第 13 章](../13-sampling/README.md)。
 
 ### 3.7 投递：默认 pickle，msgpack 是可选路径
 
@@ -532,7 +532,7 @@ Future"这件事变成显式契约：拿不到 Future 就抛 `TypeError`，而�
 - **`tools=tools` 直接进 Jinja 模板**。模板里用 `{% if tools %}` 决定是否渲染
   工具段，用 `{{ tool.function.name }}`、`{{ tool.function.parameters | tojson }}`
   之类把 JSON Schema 写进 prompt。所以"工具调用"在 SGLang 里首先是一次
-  **文本渲染**，解析是输出侧的事（见[第 16 章](../16-constrained-decoding/README.md)）。
+  **文本渲染**，解析是输出侧的事（见[第 17 章](../17-constrained-decoding/README.md)）。
 - **`tokenize=False` + 单独 encode**。注释（`python/sglang/srt/entrypoints/openai/serving_chat.py:2188-2191`）说明了
   原因：要能对"不会自动加 special token"的分词器跳过 `add_special_tokens=False`，
   避免双 BOS。代价是"渲染成文本再编码"在有损分词器上会丢控制 token，于是有一整套
@@ -721,7 +721,7 @@ TokenizerManager 自己不会减速，内存风险落在接收端。
   （`python/sglang/srt/managers/tokenizer_manager.py:2233-2265`）。
 - **编码器分离（EPD）**：`get_disagg().language_only` 时先尝试从 encoder 侧
   收特征，收不到再回退本地处理并打 warning（`python/sglang/srt/managers/tokenizer_manager.py:1422-1441`），
-  细节见[第 18 章 分离式 P/D 与 HiCache](../18-disaggregation-hicache/README.md)。
+  细节见[第 19 章 分离式 P/D 与 HiCache](../19-disaggregation-hicache/README.md)。
 - **流式取消**：客户端断连由 `_send_with_disconnect_monitor` 感知
   （`python/sglang/srt/managers/tokenizer_manager.py:2118`），触发 abort 而不是让请求白跑。
 
@@ -829,8 +829,8 @@ EAGLE 投机解码把草稿 token 写进输出槽位，所以要预留
 ## 延伸阅读
 
 - 进程与 IPC 全貌：[第 3 章 一次请求的完整旅程](../03-request-lifecycle/README.md)。
-- 采样参数语义：[第 12 章 采样与输出](../12-sampling/README.md)。
+- 采样参数语义：[第 13 章 采样与输出](../13-sampling/README.md)。
 - 多模态处理链与 `mm_inputs` 的后续旅程：
-  [第 17 章 多模态与 LoRA](../17-multimodal-lora/README.md)。
-- 工具调用与结构化输出：[第 16 章 约束解码与输出解析](../16-constrained-decoding/README.md)。
+  [第 18 章 多模态与 LoRA](../18-multimodal-lora/README.md)。
+- 工具调用与结构化输出：[第 17 章 约束解码与输出解析](../17-constrained-decoding/README.md)。
 - 官方文档：`docs/docs/advanced_features/` 下的多模态与结构化输出章节（源码树内）。

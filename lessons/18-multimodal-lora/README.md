@@ -1,4 +1,4 @@
-# 第 17 章：多模态与 LoRA
+# 第 18 章：多模态与 LoRA
 
 多模态请求与纯文本请求在调度器看来是同一个 `Req`、同一个 `ScheduleBatch`、同一次
 forward。区别在于：prompt 里有一段 token 在进入 decoder 之前会被替换成视觉/音频
@@ -15,8 +15,8 @@ KV cache 的记账方式。
 这一章和 [第 6 章 输入处理](../06-input-processing/README.md)的分工：第 6 章讲
 `TokenizerManager` 如何把请求变成 `TokenizedGenerateReqInput`，多模态只作为其中
 一个字段出现；本章从 `mm_inputs` 开始，一直讲到 encoder 输出如何被 `scatter` 进
-`input_embeds`。LoRA 部分与[第 14 章 模型层](../14-model-layers/README.md)的分工：
-第 14 章讲 `Linear` 的量化分派，本章讲 LoRA 如何"包"在这些层外面。
+`input_embeds`。LoRA 部分与[第 15 章 模型层](../15-model-layers/README.md)的分工：
+第 15 章讲 `Linear` 的量化分派，本章讲 LoRA 如何"包"在这些层外面。
 
 ## 本课定位
 
@@ -40,10 +40,10 @@ KV cache 的记账方式。
   `GenerateReqInput`、`SamplingParams`。
 - [第 7 章 调度器](../07-scheduler/README.md)：`ScheduleBatch` 与 `ForwardBatch`
   的关系。
-- [第 8 章 RadixAttention 与前缀缓存](../08-radix-cache/README.md)：`extra_key`
+- [第 9 章 RadixAttention 与前缀缓存](../09-radix-cache/README.md)：`extra_key`
   如何参与前缀匹配。
-- [第 10 章 model runner](../10-model-runner/README.md)：一次 forward 的输入输出。
-- [第 14 章 模型层](../14-model-layers/README.md)：`ColumnParallelLinear` 等基础层。
+- [第 11 章 model runner](../11-model-runner/README.md)：一次 forward 的输入输出。
+- [第 15 章 模型层](../15-model-layers/README.md)：`ColumnParallelLinear` 等基础层。
 
 **rank 速查（读 TP/EPD 前花 8 行）**
 - rank：一个进程；TP=8 就有 8 个 worker，各自处理同一批 token 的一部分。
@@ -53,13 +53,13 @@ KV cache 的记账方式。
 - EP/EPD：MoE 专家或 encoder 单独成服务，跨进程边界传 embedding/KV。
 - 集合通信是"全员到齐"的屏障：一个 rank 多等或少等就会错位。
 - 本章的入口 rank：`dp_tp_group.rank_in_group == 0`；详见
-  [第 13 章 分布式](../13-distributed/README.md)。
+  [第 14 章 分布式](../14-distributed/README.md)。
 
 ### 本章不深入
 
 - 图像/视频解码与 resize 的具体实现（`media_io.py`、`qwen_vl_media_processing.py`），
   只在算例里用到 `smart_resize` 的取整规则。
-- 视觉 attention 的 kernel 与并行策略，留给第 11 章。
+- 视觉 attention 的 kernel 与并行策略，留给第 12 章。
 - LoRA 的训练、合并（merge）与导出，本章只讲推理侧的加载与执行。
 - 多模态 RL / 数据旁路等训练相关特性，不在课程范围。
 
@@ -84,9 +84,9 @@ KV cache 的记账方式。
 多模态与 LoRA 是两条独立的链路，只在"一次 forward 的输入"处交汇：多模态改
 `input_embeds`，LoRA 改每一层的权重增量。
 
-![图 17-1 一张图的旅程：processor → 占位符 → encoder → embedding → decoder](img/fig-1-mm-flow.svg)
+![图 18-1 一张图的旅程：processor → 占位符 → encoder → embedding → decoder](img/fig-1-mm-flow.svg)
 
-图 17-1 一张图的旅程：processor → 占位符 → encoder → embedding → decoder。
+图 18-1 一张图的旅程：processor → 占位符 → encoder → embedding → decoder。
 
 多模态链路的五个阶段：
 
@@ -103,9 +103,9 @@ KV cache 的记账方式。
 
 LoRA 链路则是另一条：
 
-![图 17-2 LoRA 的挂载：管理、内存池、分段 GEMM 与层包装](img/fig-2-lora.svg)
+![图 18-2 LoRA 的挂载：管理、内存池、分段 GEMM 与层包装](img/fig-2-lora.svg)
 
-图 17-2 LoRA 的挂载：管理、内存池、分段 GEMM 与层包装。
+图 18-2 LoRA 的挂载：管理、内存池、分段 GEMM 与层包装。
 
 1. **加载**：`LoRAManager` 读 `adapter_config.json`，校验 rank/target modules，
    把 A/B 切分后写进 `LoRAMemoryPool` 的一个 slot。
@@ -456,7 +456,7 @@ decode 副本。代价是 embedding 要跨进程/跨机传输；`--encoder-trans
 |---|---|---|---|
 | 预处理缓存 | 媒体内容摘要 + processor fingerprint | CPU，按字节计费 | LRU，每 worker 分预算 |
 | embedding 缓存 | 完整内容身份（`mm_hash`） | GPU/CPU 分页池 + 可选 Mooncake 全局存储 | 每池 LRU + `ref_count` 引脚 |
-| KV cache | token id（含占位符身份）+ `extra_key` | RadixAttention | 见第 8 章 |
+| KV cache | token id（含占位符身份）+ `extra_key` | RadixAttention | 见第 9 章 |
 
 embedding 缓存的条目结构是"分页 + 引脚"：
 
@@ -893,7 +893,7 @@ per_token = 2(K,V) * 28(层) * 4(head) * 128(dim) * 2(字节) = 57,344 B = 56 Ki
   `cuda_graph_for_multi_modal_encoder.mdx`（ViT CUDA Graph 的设计与限制）、
   `lora.mdx`（LoRA 参数与后端选择）。
 - 回到[第 6 章](../06-input-processing/README.md)看 `TokenizerManager` 如何在
-  tokenize 之前插入 processor；回到[第 8 章](../08-radix-cache/README.md)看
+  tokenize 之前插入 processor；回到[第 9 章](../09-radix-cache/README.md)看
   `extra_key` 如何参与 radix key 的构造。
 - 读 `lora/utils.py` 的 `LoRABatchInfo` 与 `lora/dense/plan.py`，理解 dense 与
   MoE 两条 LoRA 执行路径在 batch 元数据上的差异。
