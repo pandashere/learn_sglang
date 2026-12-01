@@ -62,7 +62,7 @@ ZMQ 投递、调度、forward、采样、detokenize、回包。只给主干与�
 的字段变化；多模态占位符与 processor；采样参数校验；为什么 tokenize 放在
 独立进程。
 
-## 第三部分 · 调度与缓存
+## 第三部分 · 调度、策略与缓存
 
 ### 7. [调度器：事件循环、batch 生命周期与 overlap](07-scheduler/README.md)
 
@@ -93,7 +93,7 @@ shortest-prefill-first / fcfs / lof…）；优先级抢占与 KV 不足撤回�
 `ModelRunner.forward` 的输入组装；`ForwardBatch` 的字段；`ForwardMode` 的
 分派；CUDA Graph runner 的捕获与复用；TP 下的通信点。
 
-## 第四部分 · 算子与模型
+## 第四部分 · 执行、算子与模型
 
 ### 12. [Attention 后端与算子层](12-attention-backends/README.md)
 
