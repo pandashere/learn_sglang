@@ -60,12 +60,10 @@ forward 之前模型对象与权重怎么建出来；attention 后端见第 11 �
 | 入口类 | `EntryClass` | 模型文件模块级变量，注册表只认这个名字 | `python/sglang/srt/models/registry.py:134-148` |
 | 量化配置 | `QuantizationConfig` | 一次加载共享的量化配置对象，负责给每层发方法 | `python/sglang/srt/layers/quantization/base_config.py` |
 | 量化方法 | quant method | 绑定到单个层实例的对象，管 `create_weights`/`apply` | `python/sglang/srt/layers/linear.py:244-278` |
-| 方案对象 | scheme | 新式量化把权重布局再委托一层，挂在 `layer.scheme` | `python/sglang/srt/layers/linear.py:236-241` |
 | 列并行 | column parallel | 按输出维切权重，输入每卡完整 | `python/sglang/srt/layers/linear.py:390` |
 | 行并行 | row parallel | 按输入维切权重，输出需要 all-reduce | `python/sglang/srt/layers/linear.py:1544` |
 | 打包模块 | packed module | checkpoint 里分开的 `q/k/v` 或 `gate/up` 在内存里合成一个参数 | `python/sglang/srt/models/llama.py:591-598` |
 | 权重加载器 | weight loader | 挂在 `Parameter` 上的函数，知道该取哪一片 | `python/sglang/srt/layers/linear.py:523` |
-| 逐张量 scale | per-tensor scale | 整个权重矩阵共用一个 FP8 反量化系数 | `python/sglang/srt/layers/quantization/fp8.py:709-715` |
 | 分块 scale | block scale | 每 128×128 一块一个 scale，存为 `weight_scale_inv` | `python/sglang/srt/layers/quantization/fp8.py:693-708` |
 | 零点和分组 | zero point / group | INT4 权重量化里每组一份偏移与 scale | `python/sglang/srt/layers/quantization/awq/schemes/awq_linear.py:67-89` |
 | 路由 | router / gate | MoE 里把 token 映射到专家分数的小线性层 | `python/sglang/srt/models/qwen3_moe.py:281-287` |
@@ -146,7 +144,8 @@ forward 之前模型对象与权重怎么建出来；attention 后端见第 11 �
 `FusedMoE.__init__` 先算清三组数
 （`python/sglang/srt/layers/moe/fused_moe_triton/layer.py:439-478`）：
 `moe_ep_size`/`moe_tp_size` 来自并行状态，`_num_global_routed` 是去掉融合共享
-专家后的全局路由专家数，`num_local_experts` 是本 rank 持有的专家数；
+专家后的全局路由专家数（未融合共享专家时 `num_shared_slots=0`），
+`num_local_experts` 是本 rank 持有的专家数；
 `intermediate_size_per_partition = intermediate_size // moe_tp_size` 决定每个
 专家自身的宽度。它们共同决定 `w13_weight`/`w2_weight` 的三维形状。
 
@@ -238,12 +237,11 @@ def import_model_classes(package_name: str, strict: bool = False):
 三个硬约束：`EntryClass` 可以是单个类或列表
 （`python/sglang/srt/models/llama.py:941-946` 把四个类放进同一文件）；键是
 类名，同名类在 `assert` 处失败；导入失败只记 warning 就跳过——某些模型依赖
-可选包，不能因为一个模型装不上就让服务起不来。代价是"模型在仓库里却报不
+可选包，不能因为一个模型装不上就让服务起不来；代价是"模型在仓库里却报不
 支持"时要先看这条 warning。
 
-扫描是 `@lru_cache` 的，只发生一次；上百个模型模块全部 import 的启动开销因此
-只付一次。`SGLANG_EXTERNAL_MODEL_PACKAGE` 可以推迟这次扫描：模块尾部把
-`_default_models_loaded` 置为 `False`，先只导入外部包
+扫描是 `@lru_cache` 的，只发生一次；`SGLANG_EXTERNAL_MODEL_PACKAGE` 可以推迟
+这次扫描：模块尾部把 `_default_models_loaded` 置为 `False`，先只导入外部包
 （`python/sglang/srt/models/registry.py:154-157`）。
 
 ### 3.3 第三步：构造模型，把 `quant_config` 传下去
@@ -322,7 +320,7 @@ def __init__(
 `LlamaAttention` 先算 head 数，再交给 `QKVParallelLinear`。GQA 模型里 KV head
 可能少于 TP 数，这时 KV head 会被复制而不是切分。
 
-`python/sglang/srt/layers/linear.py:1138-1158`：
+`QKVParallelLinear.__init__`（`python/sglang/srt/layers/linear.py:1138-1158`）：
 
 ```python
 self.num_heads = divide(self.total_num_heads, tp_size)
@@ -410,8 +408,8 @@ self.quant_method.create_weights(
 已是 64 的倍数，故每卡 64128，否则多出的 padding 行会在 forward 时被 mask。
 
 如果 TP 加到 16，`num_key_value_heads=8 < 16`，代码走
-`self.num_kv_heads = 1; self.num_kv_head_replicas = 2`：每卡仍是 1 个 KV head，
-但 2 个 rank 持有同一份——这就是"KV head 复制"，也是 qkv 输出维不能无脑除 16 的原因。
+`num_kv_heads=1; num_kv_head_replicas=2`：每卡仍是 1 个 KV head，但 2 个 rank
+持有同一份——这就是"KV head 复制"，也是 qkv 输出维不能无脑除 16 的原因。
 
 ### 3.6 第六步：加载权重
 
@@ -440,6 +438,12 @@ if is_mxfp8:
 weights = monokernel_weights_iterator(model=model, weights=weights)
 model.load_weights(weights)
 ```
+
+这三个判断都会改写或旁路 `(name, tensor)`：`is_mxfp8` 把 checkpoint 的
+`weight_scale` 后缀改成 `weight_scale_inv`，对上 MXFP8 的参数名；
+`is_nvfp4_online` 标记在线 NVFP4，供加载后同步/清缓存；
+`monokernel_weights_iterator` 只在 AMD monokernel 插件命中时旁路观察原始
+tensor，否则原样返回。普通 bf16 加载三者都不触发。
 
 模型侧拿到的是一个生成器，不是字典。以 Llama 的 legacy 路径为例
 （`python/sglang/srt/models/llama.py:721-748`）：先按
@@ -609,8 +613,9 @@ if is_checkpoint_fp8_serialized:
 
 三个细节：`torch.empty(...)` 分配的是**本 rank** 的形状，FP8 在 TP=2 下每卡
 只存一半；逐张量 scale 长度为 `len(output_partition_sizes)`，对 `qkv_proj`
-是 3；分块 `weight_scale_inv` 是向上取整的块表，每卡 `3072×4096` 的 qkv
-即 `24×32`。
+是 3；分块 `weight_scale_inv` 是向上取整的块表，
+`ceil(output/128) × ceil(input/128)`，每卡 `3072×4096` 的 qkv 即 `24×32`
+（`block_n` 管输出维、`block_k` 管输入维）。
 
 GEMM 分派在 `apply()` 里（`python/sglang/srt/layers/quantization/fp8.py:1392-1412`）：
 
@@ -636,10 +641,9 @@ def apply(
         return fp8_hip.apply_dense(self, layer, x, bias)
 ```
 
-`use_marlin` 是构造时根据 GPU 能力和层形状决定的；后面的长分支还会按
-`mxfp8_dense_backend` 选 FlashInfer CUTLASS、DeepGEMM、Halops 等。**同一个
-`Fp8LinearMethod` 在不同 GPU 上走不同 GEMM**，这是 `apply()` 里分支这么多的
-原因。选路失败通常不是数值问题，而是"这个形状/后端组合没被支持"。
+`use_marlin` 与 `mxfp8_dense_backend` 决定走 Marlin、FlashInfer CUTLASS、
+DeepGEMM 还是 Halops。**同一个 `Fp8LinearMethod` 在不同 GPU 上走不同 GEMM**，
+这是 `apply()` 分支这么多的原因；选路失败通常是"形状/后端组合没被支持"。
 
 ### 3.9 第九步：INT4（AWQ）的权重、零点与 GEMM
 
@@ -686,13 +690,14 @@ layer.register_parameter("scales", scales)
 `qweight [4096, 384]`、`qzeros [32, 384]`（`group_size=128`）、
 `scales [32, 3072]`。`input_dim=0`、`output_dim=1` 与 FP8 正相反：AWQ 是
 "输入维在前"的转置布局，所以 `weight_loader` 必须读参数的
-`input_dim`/`output_dim`，不能写死维度。
+`input_dim`/`output_dim`，不能写死维度。它不能和 3.5 表的 `[out, in]` 直接
+对照：`384 = 3072 / 8`，是把输出维按 `pack_factor` 压进 int32 的结果。
 
 AWQ 的 `apply()` 只有一行 `return layer.scheme.apply_weights(layer, x, bias)`，
 真正的 kernel 在 scheme 里。`AWQLinearMethod.create_weights()` 同样只是
 `layer.scheme.create_weights(...)` 的转发（`python/sglang/srt/layers/quantization/awq/awq.py:565-587`）。这层
-`scheme` 间接是新式量化的统一做法：同一套 `qweight/qzeros/scales` 布局，在
-CUDA、XPU、Ascend 上可以换不同的 kernel 实现，而 `LinearBase` 不需要知道。
+`scheme` 间接是新式量化的统一做法：同一套 `qweight/qzeros/scales` 布局可以在
+CUDA/XPU/Ascend 换不同 kernel，而 `LinearBase` 不需要知道。
 
 两个硬性约束写在 `create_weights()` 开头：`input_size_per_partition` 必须被
 `group_size` 整除，`output_size_per_partition` 必须被 `pack_factor` 整除，
@@ -732,10 +737,9 @@ def forward_normal(
     return final_hidden_states.view(num_tokens, hidden_dim)
 ```
 
-`self.experts` 的 `forward` 做三件事：dispatch（按 top-k 把 token 送到专家所在
-rank）、`run_moe_core`（分组 GEMM）、combine（把专家输出按权重加回）
-（`python/sglang/srt/layers/moe/fused_moe_triton/layer.py:1756-1793`）。EP 的
-切分发生在构造函数：
+`self.experts.forward` 做三件事：dispatch（按 top-k 把 token 送到专家所在
+rank）、`run_moe_core`（分组 GEMM）、combine（按权重加回），见
+`python/sglang/srt/layers/moe/fused_moe_triton/layer.py:1756-1793`。EP 切分在构造函数：
 
 `python/sglang/srt/layers/moe/fused_moe_triton/layer.py:453-478`：
 
@@ -773,65 +777,65 @@ EP 切"哪些专家在哪个 rank"，TP 切"一个专家自身多宽"。
 
 ### 4.1 为什么用"类名 + 扫描"而不是显式字符串表
 
-显式表每加一个模型要改两处，且容易写错模块路径。扫描模块 + `EntryClass` 让
-新增模型只加文件，代价是首次解析要把上百个模块 import 一遍；两个环境变量
-`SGLANG_DISABLED_MODEL_ARCHS` / `SGLANG_EXTERNAL_MODEL_PACKAGE` 就是为此准备。
+显式表每加一个模型要改两处，且容易写错路径。扫描模块 + `EntryClass` 让新增
+模型只加文件，代价是首次解析要 import 上百个模块；`SGLANG_DISABLED_MODEL_ARCHS`
+/ `SGLANG_EXTERNAL_MODEL_PACKAGE` 就是为此准备的两个旋钮。
 
 ### 4.2 为什么 QKV 要"先乘 `tp_size` 再除"
 
-`ColumnParallelLinear` 只接受"逻辑总输出维"再 `divide(tp_size)`。
-`QKVParallelLinear` 要在 q/k/v 的三段边界上切，就得让父类看到的逻辑总维等于
-`sum(每卡分段) * tp_size`；`output_sizes` 再把各段长度带给 `weight_loader`。
+`ColumnParallelLinear` 只接受"逻辑总输出维"再 `divide(tp_size)`；
+`QKVParallelLinear` 要在 q/k/v 边界上切，就得让父类看到的逻辑总维等于
+`sum(每卡分段) * tp_size`，再由 `output_sizes` 把各段长度带给 `weight_loader`。
 
 ### 4.3 `weight_loader` vs `weight_loader_v2`
 
 legacy 路径在模型侧遍历参数名，切片形状由 `param.data.shape[output_dim]` 反推；
-v2 路径走 `AutoWeightsLoader` 与 `Param` 子类，把切分信息编码进参数类型。
-选择条件见 `python/sglang/srt/layers/linear.py:497-507`：方法类名在
+v2 路径把切分信息编码进 `Param` 子类。选择条件见
+`python/sglang/srt/layers/linear.py:497-507`：方法类名在
 `WEIGHT_LOADER_V2_SUPPORTED` 里，或 `scheme.requires_weight_loader_v2` 为真。
 
 ### 4.4 为什么量化参数在 `create_weights` 而不是加载后
 
-先按 bf16 分配全量、加载完再量化，峰值要有"bf16 全量 + 量化后"两份，8B 模型在 FP8 下多占约 16GB。SGLang 建层时就直接分配目标 dtype 的参数，加载时逐片
-`copy_`，峰值只有一份。代价是在线量化（bf16 checkpoint 运行时转 FP8）不能走
-这条路，只能先分配 bf16，再在 `process_weights_after_loading()` 里转，
-`is_nvfp4_online` / `is_modelopt_fp4_online` 这些分支就是为此存在。
+先按 bf16 分配全量、加载完再量化，峰值要有"bf16 全量 + 量化后"两份。
+TP=1 单卡时 8B 模型是 bf16 16GB + FP8 8GB = 峰值 24GB，比直接分配多 16GB；
+TP=2 时每卡减半。SGLang 建层时就直接分配目标 dtype 的参数，加载时逐片
+`copy_`，峰值只有一份。代价是在线量化（bf16 checkpoint 运行时转 FP8）只能先
+分配 bf16，再在 `process_weights_after_loading()` 里转，`is_nvfp4_online` /
+`is_modelopt_fp4_online` 这些分支就是为此存在。
 
 ### 4.5 MoE 为什么复制 router、切分专家
 
 router 的输出要覆盖所有专家，top-k 又必须在全局专家编号上做；router 若按 EP
 切，每个 rank 只看到部分分数，无法独立算出全局 top-k。复制 router 是最简单
-的正确做法，128 专家、hidden=4096 时每 rank 多约 1MB（bf16），相对专家权重
-可忽略。专家权重必须切，否则 EP 没有意义；于是 `w13/w2` 第一维是 `num_local_experts`，dispatch/combine 搬 token。
+的正确做法，128 专家、hidden=4096 时每 rank 多约 1MB（bf16），相对专家权重可
+忽略。专家权重必须切，否则 EP 没有意义；于是 `w13/w2` 第一维是 `num_local_experts`。
 
 ### 4.6 流水线并行下的 `PPMissingLayer`
 
 `LlamaModel.__init__` 用 `get_pp_indices()` 算出本 stage 的
 `[start_layer, end_layer)`，非首 stage 的 `embed_tokens`、非末 stage 的 `norm`
 都是 `PPMissingLayer`（`python/sglang/srt/models/llama.py:440-455`），
-`load_weights` 跳过不在本 stage 的层（`python/sglang/srt/models/llama.py:696-714`）。每个 rank 只加载
-自己那一段，显存按 PP 份数下降；代价是中间 stage 要传 `PPProxyTensors`。
+`load_weights` 跳过不在本 stage 的层（`python/sglang/srt/models/llama.py:696-714`），
+显存按 PP 份数下降；代价是中间 stage 要传 `PPProxyTensors`。
 
 ## 五、边界、并发与错误路径
 
 **架构名不存在。** 先尝试 `TransformersForCausalLM` 兜底，兜底也不可用才抛
-`ValueError`，消息里带完整支持列表（`python/sglang/srt/models/registry.py:54-66`）。
-若日志同时有 "Ignore import error when loading ..." 的 warning，说明模型文件
-在但 import 失败（缺依赖），应修依赖而不是改架构名。
+`ValueError`（`python/sglang/srt/models/registry.py:54-66`）。若日志同时有
+"Ignore import error when loading ..." 的 warning，说明模型文件在但 import
+失败（缺依赖），应修依赖而不是改架构名。
 
-**同名 `EntryClass`。** 同名类在 `assert` 处抛
-`Duplicated model implementation for X`；常见于复制模型文件后忘了改类名。
+**同名 `EntryClass`。** 同名类在 `assert` 处抛 `Duplicated model implementation for X`；常见于复制模型文件后忘了改类名。
 
 **权重形状不匹配。** `assert param_data.shape == loaded_weight.shape` 是最常见
-的失败点。典型原因：checkpoint 是 fused 的而模型按分离的 `q/k/v` 映射；TP
-改大后每卡形状变了但 checkpoint 是 presharded 的；量化 checkpoint 的 scale
-形状与当前量化配置不一致（例如把 block-FP8 当 per-tensor FP8 加载）。
+失败点：checkpoint 是 fused 的而模型按分离 `q/k/v` 映射；TP 改大后 checkpoint
+仍是 presharded 的；量化 checkpoint 的 scale 形状与当前配置不一致。
 
 **TP 整除性。** 列并行要求 `output_size % tp_size == 0`，行并行要求
-`input_size % tp_size == 0`；AWQ 还要求每卡输入能被 `group_size` 整除、输出
-能被 `pack_factor` 整除；FP8 分块量化要求每卡输出/输入能被 `block_n/block_k`
-整除（`python/sglang/srt/layers/quantization/fp8.py:608-629`）。这些检查都在
-建层时做，错误信息通常写 "too large tensor parallel size"。
+`input_size % tp_size == 0`；AWQ 还要求输入被 `group_size`、输出被
+`pack_factor` 整除；FP8 分块量化要求输出/输入被 `block_n/block_k` 整除
+（`python/sglang/srt/layers/quantization/fp8.py:608-629`），错误信息通常写
+"too large tensor parallel size"。
 
 **MoE 的 EP 整除性。** `assert self._num_global_routed % storage_ep_size == 0`
 要求专家数能被 EP 整除；`Qwen3MoeSparseMoeBlock` 另外在
@@ -840,11 +844,10 @@ router 的输出要覆盖所有专家，top-k 又必须在全局专家编号上�
 
 **显存与通信。** 多线程 safetensors 迭代器最多让 `max_workers + 1` 个 shard
 同时在内存里，峰值 CPU RAM 约为 `(max_workers + 2) × shard 大小`
-（`python/sglang/srt/model_loader/weight_utils.py:1567-1571`）；
-`process_weights_after_loading()` 还可能临时分配与权重同样大的缓冲区。
-EP 的 dispatch/combine 依赖 all-to-all：token 数为 0 的 rank 会走
-`empty_topk_output`（`python/sglang/srt/models/qwen3_moe.py:355-356`）避免空
-张量进集合通信，但缺一个 rank 仍会挂住而不是报错。
+（`python/sglang/srt/model_loader/weight_utils.py:1567-1571`）。EP 的
+dispatch/combine 依赖 all-to-all：token 数为 0 的 rank 会走
+`empty_topk_output`（`python/sglang/srt/models/qwen3_moe.py:355-356`），但缺
+一个 rank 仍会挂住而不是报错。
 
 ## 源码坐标
 
@@ -889,9 +892,6 @@ draft 模型可以用不同的量化配置（投机解码场景），测试里�
 **误读 6：MoE 的专家并行等于张量并行。**
 EP 切"哪些专家在哪个 rank"，TP 切"一个专家内部多宽"。两者可以同时开，
 `num_local_experts` 与 `intermediate_size_per_partition` 分别由这两个维度决定。
-
-**误读 7：`EntryClass` 只能是一个类。**
-可以是列表，把同一文件的多个兼容类一起导出，注册表逐个用类名登记。
 
 ## 自测
 

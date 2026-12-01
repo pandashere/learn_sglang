@@ -24,37 +24,37 @@
 <line x1="102.5" y1="182" x2="300.7" y2="182" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
 <rect x="142.91999999999996" y="157" width="117.36000000000004" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="201.6" y="166.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">run_server(args)</text>
 <line x1="102.5" y1="182" x2="300.7" y2="182" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="0.0s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="102.5" y="203" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">launch_server.py</text>
+<text x="102.5" y="202" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">launch_server.py</text>
 <path d="M308.7,234 C364.7,216 364.7,260 308.7,248" fill="none" stroke="#ff7a3c" stroke-width="1.6" marker-end="url(#arrow)" opacity="0.9"/>
-<text x="372.7" y="238" font-size="11.5" fill="#e4e9f1">PortArgs.init_new</text>
-<text x="316.7" y="263" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">3 个 ipc:// 文件</text>
+<text x="372.7" y="238" font-size="11.5" fill="#e4e9f1" text-anchor="start">PortArgs.init_new</text>
+<text x="316.7" y="262" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">3 个 ipc:// 文件</text>
 <line x1="316.7" y1="302" x2="514.9" y2="302" stroke="#3fb950" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
 <rect x="370.91999999999996" y="277" width="89.76" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="415.79999999999995" y="286.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">spawn 子进程</text>
 <line x1="316.7" y1="302" x2="514.9" y2="302" stroke="#3fb950" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="1.8s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="316.7" y="323" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">run_scheduler_process</text>
+<text x="316.7" y="322" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">run_scheduler_process</text>
 <line x1="316.7" y1="362" x2="729.1" y2="362" stroke="#3fb950" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
 <rect x="478.02" y="337" width="89.76" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="522.9" y="346.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">spawn 子进程</text>
 <line x1="316.7" y1="362" x2="729.1" y2="362" stroke="#3fb950" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="2.7s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="316.7" y="383" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">run_detokenizer_process</text>
+<text x="316.7" y="382" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">run_detokenizer_process</text>
 <line x1="514.9" y1="422" x2="316.7" y2="422" stroke="#97a3b4" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow-dim)"/>
 <rect x="363.3299999999999" y="397" width="104.94000000000003" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="415.79999999999995" y="406.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">scheduler_info</text>
 <line x1="514.9" y1="422" x2="316.7" y2="422" stroke="#97a3b4" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="3.6s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="530.9" y="443" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">端口/world_size/权重就绪</text>
+<text x="316.7" y="442" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">端口/world_size/权重就绪</text>
 <line x1="316.7" y1="482" x2="943.3" y2="482" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
 <rect x="571.3199999999999" y="457" width="117.36000000000004" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="630.0" y="466.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">set_global_state</text>
 <line x1="316.7" y1="482" x2="943.3" y2="482" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="4.5s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="316.7" y="503" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">然后 uvicorn.Server.run</text>
+<text x="316.7" y="502" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">然后 uvicorn.Server.run</text>
 <path d="M951.3,534 C1007.3,516 1007.3,560 951.3,548" fill="none" stroke="#ff7a3c" stroke-width="1.6" marker-end="url(#arrow)" opacity="0.9"/>
-<text x="1015.3" y="538" font-size="11.5" fill="#e4e9f1">lifespan 启动</text>
-<text x="959.3" y="563" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">建 openai_serving_*</text>
+<text x="1015.3" y="538" font-size="11.5" fill="#e4e9f1" text-anchor="start">lifespan 启动</text>
+<text x="959.3" y="562" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">建 openai_serving_*</text>
 <line x1="1157.5" y1="602" x2="959.3" y2="602" stroke="#58a6ff" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow-blue)"/>
-<rect x="1015.2450000000001" y="577" width="86.31" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="1058.4" y="586.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">GET /health</text>
+<rect x="1018.3500000000001" y="577" width="80.10000000000001" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="1058.4" y="586.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">GET /ready</text>
 <line x1="1157.5" y1="602" x2="959.3" y2="602" stroke="#58a6ff" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="6.3s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="1173.5" y="623" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">200 表示可服务</text>
+<text x="959.3" y="622" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">200 = TM 已就绪</text>
 <line x1="959.3" y1="662" x2="1157.5" y2="662" stroke="#58a6ff" stroke-width="1.6" opacity="0.9" stroke-dasharray="6 5" marker-end="url(#arrow-blue)"/>
 <rect x="1018.3500000000001" y="637" width="80.10000000000001" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="1058.4" y="646.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">JSON / SSE</text>
 <line x1="959.3" y1="662" x2="1157.5" y2="662" stroke="#58a6ff" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="7.2s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="959.3" y="683" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">此后进入请求主干</text>
+<text x="959.3" y="682" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">此后进入请求主干</text>
 <circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="9.70s" begin="0.0s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M102.5,182 L300.7,182"/></circle>
 <circle r="4.5" fill="#3fb950" opacity="0.95"><animateMotion dur="9.70s" begin="1.8s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M316.7,302 L514.9,302"/></circle>
 <circle r="4.5" fill="#3fb950" opacity="0.95"><animateMotion dur="9.70s" begin="2.7s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M316.7,362 L729.1,362"/></circle>

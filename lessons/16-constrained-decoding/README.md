@@ -47,6 +47,15 @@ min-p、temperature、logprob 的完整流水线；本章只讲这条流水线�
   如何从请求体构造。
 - 概念上知道"有限状态机"与"正则/上下文无关文法"即可，不需要编译原理背景。
 
+**rank 速查（读 TP 相关内容前花 8 行）**
+- rank：一个进程；TP=8 就有 8 个 scheduler/worker，各自持有 grammar 状态。
+- TP：同一层切到多卡，每步用 all_reduce 对齐。
+- PP：把层切成 stage，stage 之间只传激活。
+- DP：复制整份模型，各跑各的请求。
+- 集合通信是"全员到齐"的屏障：一个 rank 多等或少等就会错位。
+- 本章的两次对齐：编译就绪集合（all_gather 取交集）、采样 token（all_reduce MIN）。
+- 细节见 [第 13 章 分布式](../13-distributed/README.md)。
+
 ### 本章不深入
 
 - top-k/top-p/min-p 的具体 kernel 与 logprob 计算，留给第 12 章。
@@ -103,8 +112,9 @@ min-p、temperature、logprob 的完整流水线；本章只讲这条流水线�
 `BaseGrammarObject`（`python/sglang/srt/constrained/base_grammar_backend.py:59-134`）
 定义"一个 grammar 对象要能被调度器怎样使用"，字段极少：`_finished` 表示请求是否
 因文法终止而结束，由 `accept_token`/调度器写、`finished` 属性与 mask 构建读；
-`grammar_stats` 记录编译耗时/缓存命中/分派类型；`current_token` 是最近接受的 token
-（xgrammar 用于报错）。
+`grammar_stats` 记录编译耗时/缓存命中/分派类型（`num_timeout` 已定义但当前未使用）；
+它主要由 xgrammar 填，llguidance/outlines 为 `None`（`xgrammar_backend.py:108-117`）。
+`current_token` 是最近接受的 token（xgrammar 用于报错）。
 
 **不变量**：`copy()` 必须返回状态独立的对象，因为缓存里保存的是"模板"；每个请求
 拿一份副本。`fill_vocab_mask` 只读当前状态，不能推进状态；`accept_token` 失败时
@@ -144,10 +154,9 @@ class GrammarMask(NamedTuple):
 `1 << 30`（1 GiB）；没有 `memory_size_bytes` 的后端（outlines、llguidance）每个
 条目按 `NOMINAL_GRAMMAR_BYTES = 1 << 20` 计费（同文件 `213-215`）。
 
-为什么用字节而不是条目数？源码注释：每条编译产物的成本取决于客户端发来的 schema，
-条目数上限对小 schema 太紧、对大 schema 太松；字节预算则是启动时就能确定的固定值，
-还能覆盖 xgrammar 自己的编译器缓存。淘汰时保留刚插入的那一条，所以"反复请求同一个
-schema"永远命中。
+为什么用字节而不是条目数？每条编译产物的成本取决于客户端发来的 schema，条目数上限
+对小 schema 太紧、对大 schema 太松；字节预算还能覆盖 xgrammar 自己的编译器缓存。
+淘汰时保留刚插入的那一条，所以"反复请求同一个 schema"永远命中。
 
 ### 2.4 `SamplingBatchInfo.grammars`
 
@@ -232,7 +241,7 @@ copy 的代价远小于重新编译。
 `get_ready_grammar_requests`，先做一次最长 5ms（`SGLANG_GRAMMAR_POLL_INTERVAL`
 默认 0.005）的轮询：
 
-`python/sglang/srt/constrained/grammar_manager.py:242-259`
+`python/sglang/srt/constrained/grammar_manager.py:245-261`
 
 ```python
         # ...
@@ -242,8 +251,10 @@ copy 的代价远小于重新编译。
                     continue
                 if req.finished() or req.grammar is None:  # aborted
                     ready_req_idxs.add(i)
-                elif isinstance(req.grammar, futures.Future) and req.grammar.done():
-                    ready_req_idxs.add(i)
+                else:
+                    assert isinstance(req.grammar, futures.Future), f"{req=}"
+                    if req.grammar.done():
+                        ready_req_idxs.add(i)
 ```
 
 它不是"等编译"，而是给编译线程一个 5ms 的时间片：有请求编译完就本轮带走，没有就
@@ -367,6 +378,12 @@ penalty 在 mask 前，因为重复惩罚要基于模型原本的偏好调整 lo
 停；若抛 `ValueError`（token 不在文法里，mask 与 matcher 失步），请求以 500 终止
 （`batch_result_processor.py:1050-1085`）。
 
+prefill 结束也会采样一个 token，它同样要被 FSM 接受：`batch_result_processor.py:586-590`
+在结果处理里调 `_apply_prefill_grammar`（实现 `912-936`），对首 token 执行
+`accept_token`。不能等到 decode 再补：该 token 已写进 `output_ids`，下一步 mask 会
+按"没接受过它"的旧状态生成，可能放行非法续写；`already_advanced` 是 spec-overlap
+路径的去重标记。
+
 终止条件在 `Req.update_finish_state` 里，排在 stop token 与长度上限之后：
 
 `python/sglang/srt/managers/req.py:1398-1400`
@@ -400,12 +417,11 @@ stop token 优先保证"模型自己吐的 EOS"不会被文法终止覆盖成错
 
 ### 4.1 llguidance：序列化 grammar + 原生 bitmask kernel
 
-llguidance 的编译产物是一个序列化 grammar 字符串，matcher 由它构造；`copy()` 走
-`ll_matcher.deep_copy()`（`llguidance_backend.py:210-217`），命中缓存时不需要重新
-解析 grammar。mask 是 packed int32：`reset_vocab_mask` 把整张表填 `-1`（所有位为
-1），`fill_next_token_bitmask` 写入允许位，`apply` 调
-`apply_token_bitmask_inplace` 把 0 位写成 `-inf`。`accept_token` 有一处值得注意的
-分叉：
+llguidance 的编译产物是序列化 grammar 字符串，matcher 由它构造；`copy()` 走
+`ll_matcher.deep_copy()`（`llguidance_backend.py:210-217`），命中缓存不必重解析。
+mask 是 packed int32：`reset_vocab_mask` 填 `-1`（全部允许），
+`fill_next_token_bitmask` 写入允许位，`apply` 把 0 位写成 `-inf`。`accept_token`
+有一处分叉：
 
 `python/sglang/srt/constrained/llguidance_backend.py:117-145`
 
@@ -428,7 +444,7 @@ llguidance 的编译产物是一个序列化 grammar 字符串，matcher 由它�
         return bool(mask[token // 8] >> (token % 8) & 1)
 ```
 
-两个真实坑：`consume_token` 在拒绝时会进入粘性错误状态，必须先检查再消费；
+`mask` 是 packed int32：一个 byte 内低位在前，`token % 8` 就是位号。两个真实坑：`consume_token` 在拒绝时会进入粘性错误状态，必须先检查再消费；
 EOS 可能既是"序列结束"又是"字面 token"，`validate_tokens` 只认前者，所以单独走
 bitmask 检查。`_eos_in_matcher` 记录 EOS 是否被 matcher 消费，回滚时据此少退一个
 token（`llguidance_backend.py:155-165`）。
@@ -456,9 +472,8 @@ outlines 先把 JSON Schema 变成正则，再把正则编译成 token 级 FSM�
         return self._compile_regex(regex)
 ```
 
-基类的 `_not_supported` 是 `logger.warning` + `InvalidGrammarObject()`，请求被
-abort 而不是悄悄退化成无约束。**这是选 outlines 最容易踩的坑**：支持 JSON 与正则，
-不等于支持 EBNF。
+基类的 `_not_supported` 是 `logger.warning` + `InvalidGrammarObject()`：请求被
+abort，而不是退化成无约束。**这是选 outlines 最容易踩的坑**。
 
 outlines 的 mask 是 bool 张量，True 表示禁止：
 
@@ -531,30 +546,25 @@ outlines 的 mask 是 bool 张量，True 表示禁止：
 `penalty → grammar mask → logit_bias → watermark → custom logit processor
 → sanitize → sampler (temperature + softmax + top-k/top-p/min-p) → commit`
 
-第 12 章讲后半段的数学与 kernel；本章只多一个阶段，但它带来两个额外约束：mask
-构建必须在"上一步 token 被接受"之后（§3.6），mask 的 dtype/极性由后端决定（§4）。
-除此之外，采样器完全不知道 grammar 的存在——它只看到一份被改过的 logits。
+第 12 章讲后半段的数学与 kernel；本章只多一个阶段，但它要求 mask 在"上一步 token
+被接受"之后构建（§3.6），且 dtype/极性由后端决定（§4）。采样器本身不知道 grammar
+的存在，只看到一份被改过的 logits。
 
 ### 5.4 一个容易混淆的文件：`sampling/sampling_mask.py`
 
-docstring 第一行是"Host-side transport of output-token sampling masks"，内容是把
-**采样后**每个输出 token 的候选支持集（top-k 的 token id 与 logprob）打包，供
-`return_sampling_mask` 特性回传：
+docstring 第一行是"Host-side transport of output-token sampling masks"：把**采样后**
+每个输出 token 的候选支持集（top-k 的 token id 与 logprob）打包，供
+`return_sampling_mask` 回传给客户端/离线工具：
 
 `python/sglang/srt/sampling/sampling_mask.py:12-22`
 
 ```python
-class SamplingMaskChunk(
-    msgspec.Struct, frozen=True, kw_only=True, array_like=True, gc=False
-):
+class SamplingMaskChunk(msgspec.Struct, frozen=True, kw_only=True, ...):
     """One request's sampling masks in one output batch, one row per output token."""
-
-    lengths: np.ndarray          # int32 [num_rows]
-    token_ids: np.ndarray        # int32 [sum(lengths)], row after row
-    logprobs: np.ndarray         # float32 [sum(lengths)] or [num_rows]
+    lengths: np.ndarray      # int32 [num_rows]
+    token_ids: np.ndarray    # int32 [sum(lengths)]
+    logprobs: np.ndarray     # float32 [sum(lengths)] or [num_rows]
 ```
-
-（三行字段注释合并到了行尾。）
 
 ## 六、`parser/`：把输出切成 reasoning / content / tool_calls
 
@@ -585,9 +595,8 @@ class SamplingMaskChunk(
         return ret.reasoning_text, ret.normal_text
 ```
 
-`parse_non_stream_blocks` 说明输出不总是"两段"：有些格式是 reasoning/text 交替，
-检测器可实现 `detect_and_parse_block_sequence`。检测器只做**字符串层**切分，不做
-JSON 解析，不决定 `finish_reason`。
+`parse_non_stream_blocks` 说明输出不总是"两段"：有些格式是 reasoning/text 交替。
+检测器只做**字符串层**切分，不做 JSON 解析，不决定 `finish_reason`。
 
 ## 七、`function_call/`：从文本到结构化调用
 
@@ -649,12 +658,10 @@ OpenAI 协议的 `index`。
 
 ### 7.3 与 grammar 的闭环：tools → structural_tag
 
-工具调用不是只能事后解析：`BaseFormatDetector.get_structural_tag` 把请求里的
-`tools` 编译成 XGrammar `StructuralTag`，`serving_chat` 把它塞进
-`SamplingParams.structural_tag`，后续走本章的编译链路。若 `ReasonerGrammarBackend`
-已负责 `<think>` 前缀，检测器就要用 `thinking_mode=False` 生成 tag，避免两层同时
-约束 reasoning 段（`base_format_detector.py:440-481`）。约束与解析必须由同一个格式
-定义驱动。
+工具调用也能在生成时约束：`get_structural_tag` 把 `tools` 编译成 XGrammar
+`StructuralTag`，塞进 `SamplingParams.structural_tag`；若 `ReasonerGrammarBackend`
+已管 `<think>`，检测器用 `thinking_mode=False`，避免两层同时约束
+（`base_format_detector.py:440-481`）。
 
 ## 八、流式边界：半个标签与半个 JSON
 
@@ -756,7 +763,7 @@ chunk。条件里的 `token != current_text` 意味着已经收全 `<think>` 时
 | 4 | `{"name"` | 键结束，期待冒号 | 空白、`:` | `,`、`}` |
 | 5 | `{"name":` | 值开始，类型 string | 空白、`"` | 数字、`true`、`null` |
 | 6 | `{"name":"` | 字符串内容 | 任意普通字符、转义 `\` | 裸 `"`、控制字符 |
-| 7 | `{"name":"x` | 字符串继续或结束 | 任意普通字符、`"` | 无（内容不受限） |
+| 7 | `{"name":"x` | 字符串继续或结束 | 任意普通字符、`"` | 控制字符；裸 `"` 此时是结束符 |
 | 8 | `{"name":"x"` | 值结束，期待 `,` 或 `}` | 空白、`,`、`}` | 字母 |
 | 9 | `{"name":"x"}` | 对象结束；顶层可终止 | 空白、EOS | 任何非空白 token |
 
@@ -767,12 +774,10 @@ chunk。条件里的 `token != current_text` 意味着已经收全 `<think>` 时
 - **空白不是一步**。xgrammar 默认 `any_whitespace=True`（`xgrammar_backend.py:213`），
   llguidance 用 `whitespace_flexible`（`llguidance_backend.py:280-286`），所以 JSON
   token 之间可插入任意空白；掩码在"期待下一个语法元素"时同时允许空白 token。
-- **字符串内容阶段几乎不限制**。schema 只说了 `type: string`，没限制长度和字符集，
-  所以第 6—7 步的掩码接近全开（只排除会破坏 JSON 的裸引号和控制字符）。约束解码
-  保证的是**结构**，不是**内容质量**。
-- **终止由 FSM 决定**。到第 9 步 `is_terminated()` 为真，`Req.update_finish_state`
-  把请求标记为 `FINISH_MATCHED_TOKEN`，即使模型还没吐 EOS。反过来，若模型在第 5
-  步想吐 `}`，掩码把它写成 `-inf`，采样器只能从剩下的合法 token 里选。
+- **字符串内容阶段几乎不限制**：`type: string` 不限长度和字符集，第 6—7 步的掩码
+  接近全开。约束解码保证的是**结构**，不是**内容质量**。
+- **终止由 FSM 决定**：第 9 步 `is_terminated()` 为真，请求标记为
+  `FINISH_MATCHED_TOKEN`，即使模型没吐 EOS；若在第 5 步想吐 `}`，掩码会写成 `-inf`。
 
 回到原始 schema：第 1 步就允许 `}`；第 2 步允许任意键首字符；第 8 步后可接下一
 个键。掩码是按 schema 语义编译的，不是按属性名硬编码——模型总输出多余字段时，先
@@ -786,8 +791,7 @@ chunk。条件里的 `token != current_text` 意味着已经收全 `<think>` 时
 |---|---|---|
 | 启动时 `--grammar-backend none` 但请求带约束 | `python/sglang/srt/constrained/grammar_manager.py:166-168` | 请求 abort，错误信息说明不支持 |
 | xgrammar 初始化时 tokenizer 不支持 | `python/sglang/srt/constrained/base_grammar_backend.py:457-471` | 整个后端降级为 `none`，打 warning；若开了 strict thinking 则直接报错 |
-| schema 编译抛异常 | `python/sglang/srt/constrained/grammar_manager.py:317-324` | 包成 `InvalidGrammarObject`，请求 abort |
-| schema 含 NUL 字节 | `python/sglang/srt/constrained/base_grammar_backend.py:303-307` | 直接返回 `InvalidGrammarObject`，缓存之 |
+| schema 编译抛异常/含 NUL | `python/sglang/srt/constrained/grammar_manager.py:317-324` | 包成 `InvalidGrammarObject`，请求 abort（NUL 在 `base_grammar_backend.py:303-307` 先拦） |
 | 编译超时（轮询 10000 次） | `python/sglang/srt/constrained/grammar_manager.py:266-278`、`332-341` | cancel future，请求 abort，**不缓存** |
 | `accept_token` 收到非法 token | `python/sglang/srt/managers/scheduler_components/batch_result_processor.py:1071-1084` | 请求以 500 abort |
 | TP rank 就绪集合不一致 | `python/sglang/srt/constrained/grammar_manager.py:280-294` | ready 取交集、failed 取并集 |
@@ -816,9 +820,8 @@ chunk。条件里的 `token != current_text` 意味着已经收全 `<think>` 时
                     group=self.tp_sync_group)
 ```
 
-用 `MIN` 而不是 broadcast，是因为所有 rank 采样到的都是合法 token（mask 相同），
-取最小值是确定性的、与 rank 顺序无关的选择。这也解释了普通请求默认不做这个
-all-reduce：省一次通信；grammar 请求不能省。
+用 `MIN` 而不是 broadcast，是因为各 rank 采样到的都是合法 token（mask 相同），取
+最小值确定且与 rank 顺序无关；普通请求默认省掉这次通信，grammar 请求不能省。
 
 ## 源码坐标
 
@@ -830,8 +833,9 @@ all-reduce：省一次通信；grammar 请求不能省。
 | `python/sglang/srt/constrained/llguidance_backend.py` | 331 行 | `LLMatcher` + 原生 bitmask kernel |
 | `python/sglang/srt/constrained/outlines_backend.py` | 179 行 | schema→regex→`RegexGuide`，bool mask |
 | `python/sglang/srt/sampling/grammar_mask.py` | 220 行 | 每步建 mask、apply、投机树遍历 |
-| `python/sglang/srt/sampling/sampling_mask.py` | 130 行 | **不是**约束 mask：采样支持集的传输结构 |
 | `python/sglang/srt/parser/reasoning_parser.py` | 2627 行 | 40+ 推理格式检测器、流式扣留与 flush |
+
+规模会随基线漂移：行数用 `wc -l <file>`，文件数用 `find <dir> -name '*.py' | wc -l`。
 
 ## 常见误读
 
@@ -849,6 +853,7 @@ all-reduce：省一次通信；grammar 请求不能省。
 5. **"每个请求都要重新编译 schema"** → 命中缓存时只做 `copy()`；llguidance 复制
    matcher，xgrammar 用同一 `CompiledGrammar` 新建 matcher，outlines 只复制一个
    整数状态。
+
 ## 自测
 
 1. 一个带 `json_schema` 的请求到达 scheduler 后，到它第一次参与 prefill 之间经过
@@ -867,24 +872,19 @@ all-reduce：省一次通信；grammar 请求不能省。
 <summary>参考答案</summary>
 
 1. `handle_generate_request` → `process_req_with_grammar`（构造键、提交编译、挂
-   `Future`）→ 未命中则 `move` 进 `grammar_queue`；之后每次 `get_new_batch_prefill`
-   调 `get_ready_grammar_requests` 轮询，就绪后 `_add_request_to_queue` 进入 waiting
-   queue。编译未完成、或跨 rank 就绪集合不一致时，请求一直停在 grammar queue。
-2. 缓存里是"模板"，状态必须干净；请求会推进状态，直接返回模板会污染缓存。
-   llguidance 复制 `LLMatcher.deep_copy()`，xgrammar 用同一 `CompiledGrammar` 新建
-   `GrammarMatcher`，outlines 复制 `state` 整数、共享不可变 `guide`。
-3. 放在 softmax 之后，非法 token 已分到概率质量，必须再归一化；更严重的是
-   top-p/top-k 会先把非法 token 计入候选集，可能出现"过滤后一个不剩"。放在之前，
-   `exp(-inf)=0`，分母自动只统计合法 token。
-4. `<thi` 整体是 `<think>` 的严格前缀，检测器返回空结果、继续缓冲；`hello<thi` 不是
-   任何标记的前缀，`hello` 作为 reasoning 文本吐出，末尾 `<thi` 由
-   `_ends_with_partial_token` 扣留在 `_buffer` 里。
+   `Future`）→ 未命中则进 `grammar_queue`；`get_new_batch_prefill` 每轮调
+   `get_ready_grammar_requests` 轮询，就绪后才进 waiting queue。
+2. 缓存里是"模板"，直接返回会污染缓存。llguidance 复制 `LLMatcher.deep_copy()`，
+   xgrammar 新建 `GrammarMatcher`，outlines 复制 `state`。
+3. 放在之后，非法 token 已分到概率质量，必须再归一化；top-p/top-k 还会先把它们
+   计入候选集，可能"过滤后一个不剩"。放在之前，`exp(-inf)=0`，分母只统计合法 token。
+4. `<thi` 是 `<think>` 的严格前缀，检测器继续缓冲；`hello<thi` 中 `hello` 作为
+   reasoning 吐出，末尾 `<thi` 被 `_ends_with_partial_token` 扣留。
 5. 第一次解析出 `name` 字段时就发一个 `parameters` 为空串的调用
    （`current_tool_name_sent` 标记），后续只发参数字符串增量；用
    `_is_complete_json` 判断当前 JSON 是否闭合。
-6. 因为 schema 没有 `required`，`properties` 只描述"如果出现 name 它必须是
-   string"，不要求出现；`additionalProperties` 默认 true。改成
-   `"required":["name"],"additionalProperties":false` 后，`{}` 和多余字段被排除。
+6. schema 没有 `required`，`properties` 只描述"出现时必须是 string"；且
+   `additionalProperties` 默认 true。加上 `required` 与 `false` 后才会排除 `{}`。
 
 </details>
 

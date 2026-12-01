@@ -7,7 +7,7 @@
 <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker>
 </defs>
 <text x="28" y="40" font-size="20" font-weight="650" fill="#e4e9f1">一个 batch 的一生：入队 → 组 batch → forward → 采样 → 回包 / 回收 → 下一步</text>
-<text x="28" y="64" font-size="12.5" fill="#97a3b4">圆点沿箭头移动；每一步都是 event_loop_overlap 一轮里真实发生的一次调用</text>
+<text x="28" y="64" font-size="12.5" fill="#97a3b4">第 k 轮发起 forward(k) 的同时处理上一轮的 result(k-1)；forward(k) 的结果要等第 k+1 轮才处理。</text>
 <line x1="28" y1="78" x2="1152" y2="78" stroke="#2a3548" stroke-width="1"/>
 <line x1="114.75" y1="158" x2="114.75" y2="754" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
 <line x1="352.375" y1="158" x2="352.375" y2="754" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
@@ -22,41 +22,41 @@
 <line x1="122.75" y1="182" x2="344.375" y2="182" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
 <rect x="146.93749999999994" y="157" width="173.2500000000001" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="233.5625" y="166.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">TokenizedGenerateReqInput</text>
 <line x1="122.75" y1="182" x2="344.375" y2="182" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="0.0s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="122.75" y="203" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">recv_requests → ingest_requests</text>
+<text x="122.75" y="202" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">recv_requests → ingest_requests</text>
 <path d="M352.375,236 C408.375,218 408.375,262 352.375,250" fill="none" stroke="#ff7a3c" stroke-width="1.6" marker-end="url(#arrow)" opacity="0.9"/>
-<text x="416.375" y="240" font-size="11.5" fill="#e4e9f1">入 waiting_queue</text>
-<text x="360.375" y="265" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">_add_request_to_queue</text>
+<text x="416.375" y="240" font-size="11.5" fill="#e4e9f1" text-anchor="start">入 waiting_queue</text>
+<text x="360.375" y="264" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">_add_request_to_queue</text>
 <path d="M352.375,298 C408.375,280 408.375,324 352.375,312" fill="none" stroke="#ff7a3c" stroke-width="1.6" marker-end="url(#arrow)" opacity="0.9"/>
-<text x="416.375" y="302" font-size="11.5" fill="#e4e9f1">get_next_batch_to_run</text>
-<text x="360.375" y="327" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">排序 + 准入 + 组 batch</text>
+<text x="416.375" y="302" font-size="11.5" fill="#e4e9f1" text-anchor="start">get_next_batch_to_run</text>
+<text x="360.375" y="326" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">产出 batch(k)（排序 + 准入）</text>
 <line x1="360.375" y1="368" x2="819.625" y2="368" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
 <rect x="558.0" y="343" width="64.0" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="590.0" y="352.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">分配槽位</text>
 <line x1="360.375" y1="368" x2="819.625" y2="368" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="2.7s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="360.375" y="389" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">alloc_for_extend / alloc_for_decode</text>
+<text x="360.375" y="388" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">alloc_for_extend / alloc_for_decode</text>
 <line x1="360.375" y1="430" x2="582.0" y2="430" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="434.2425" y="405" width="73.89000000000001" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="471.1875" y="414.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">run_batch</text>
+<rect x="424.9275" y="405" width="92.52000000000001" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="471.1875" y="414.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">run_batch(k)</text>
 <line x1="360.375" y1="430" x2="582.0" y2="430" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="3.6s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="360.375" y="451" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">ScheduleBatch → ForwardBatch</text>
-<line x1="582.0" y1="492" x2="360.375" y2="492" stroke="#3fb950" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="418.7175" y="467" width="104.94000000000003" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="471.1875" y="476.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">next_token_ids</text>
-<line x1="582.0" y1="492" x2="360.375" y2="492" stroke="#3fb950" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="4.5s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="598.0" y="513" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">copy_stream / future_map 中继</text>
-<path d="M352.375,546 C408.375,528 408.375,572 352.375,560" fill="none" stroke="#ff7a3c" stroke-width="1.6" marker-end="url(#arrow)" opacity="0.9"/>
-<text x="416.375" y="550" font-size="11.5" fill="#e4e9f1">process_batch_result</text>
-<text x="360.375" y="575" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">result_queue 出一项</text>
-<line x1="360.375" y1="616" x2="819.625" y2="616" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="518.9" y="591" width="142.20000000000007" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="590.0" y="600.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">checkpoint / release</text>
-<line x1="360.375" y1="616" x2="819.625" y2="616" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="6.3s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="360.375" y="637" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">完成或抢占时</text>
-<line x1="360.375" y1="678" x2="1057.25" y2="678" stroke="#58a6ff" stroke-width="1.6" opacity="0.9" stroke-dasharray="6 5" marker-end="url(#arrow-blue)"/>
-<rect x="653.2375" y="653" width="111.15000000000003" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="708.8125" y="662.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">BatchTokenIDOut</text>
-<line x1="360.375" y1="678" x2="1057.25" y2="678" stroke="#58a6ff" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="7.2s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="360.375" y="699" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">ZMQ，流式回包</text>
+<text x="360.375" y="450" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">发 forward(k)，不等 GPU</text>
+<path d="M352.375,484 C408.375,466 408.375,510 352.375,498" fill="none" stroke="#ff7a3c" stroke-width="1.6" marker-end="url(#arrow)" opacity="0.9"/>
+<text x="416.375" y="488" font-size="11.5" fill="#e4e9f1" text-anchor="start">process_batch_result(k-1)</text>
+<text x="360.375" y="512" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">result_queue 出一项（晚一轮）</text>
+<line x1="360.375" y1="554" x2="819.625" y2="554" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="518.9" y="529" width="142.20000000000007" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="590.0" y="538.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">checkpoint / release</text>
+<line x1="360.375" y1="554" x2="819.625" y2="554" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="5.4s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="360.375" y="574" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">处理 k-1 时回收</text>
+<line x1="360.375" y1="616" x2="1057.25" y2="616" stroke="#58a6ff" stroke-width="1.6" opacity="0.9" stroke-dasharray="6 5" marker-end="url(#arrow-blue)"/>
+<rect x="653.2375" y="591" width="111.15000000000003" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="708.8125" y="600.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">BatchTokenIDOut</text>
+<line x1="360.375" y1="616" x2="1057.25" y2="616" stroke="#58a6ff" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="6.3s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="360.375" y="636" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">ZMQ，k-1 的 token 流式回包</text>
+<line x1="582.0" y1="678" x2="360.375" y2="678" stroke="#3fb950" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="409.4025" y="653" width="123.57000000000005" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="471.1875" y="662.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">next_token_ids(k)</text>
+<line x1="582.0" y1="678" x2="360.375" y2="678" stroke="#3fb950" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="7.2s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="360.375" y="698" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">copy_stream 回读 + future_map 中继；下一轮才处理</text>
 <circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="9.70s" begin="0.0s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M122.75,182 L344.375,182"/></circle>
 <circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="9.70s" begin="2.7s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M360.375,368 L819.625,368"/></circle>
 <circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="9.70s" begin="3.6s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M360.375,430 L582.0,430"/></circle>
-<circle r="4.5" fill="#3fb950" opacity="0.95"><animateMotion dur="9.70s" begin="4.5s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M582.0,492 L360.375,492"/></circle>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="9.70s" begin="6.3s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M360.375,616 L819.625,616"/></circle>
-<circle r="4.5" fill="#58a6ff" opacity="0.95"><animateMotion dur="9.70s" begin="7.2s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M360.375,678 L1057.25,678"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="9.70s" begin="5.4s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M360.375,554 L819.625,554"/></circle>
+<circle r="4.5" fill="#58a6ff" opacity="0.95"><animateMotion dur="9.70s" begin="6.3s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M360.375,616 L1057.25,616"/></circle>
+<circle r="4.5" fill="#3fb950" opacity="0.95"><animateMotion dur="9.70s" begin="7.2s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M582.0,678 L360.375,678"/></circle>
 <text x="40" y="778" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">每一段箭头就是一次真实的跨组件调用；圆点沿箭头移动 = 数据包。（动画每 9.7s 循环一次）</text>
 </svg>

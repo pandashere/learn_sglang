@@ -1,75 +1,63 @@
 {
   "type": "tree",
-  "title": "图 5-3 22 个字段命名空间，以及本章点名的字段住在哪里",
-  "subtitle": "ServerArgs = msgspec.defstruct 把 arg_groups/fields/ 的 12 个文件、22 个命名空间（591 个字段）摊平成一张记录",
-  "width": 1330,
+  "title": "图 5-3 本章点名的 5 个命名空间（共 22 个）",
+  "subtitle": "ServerArgs 由 arg_groups/fields/ 的 12 个文件摊平而来；叶子写的是声明处的默认值；其余 17 个命名空间（model/serving/mm/…）未画出",
+  "width": 1460,
   "rowHeight": 104,
   "root": {
-    "label": "ServerArgs",
-    "sub": "591 字段 / 5.5k 行声明",
+    "label": "ServerArgs（591 字段）",
     "kind": "accent",
     "children": [
       {
         "label": "schedule",
-        "sub": "调度与显存",
         "kind": "green",
         "children": [
           {
-            "label": "--page-size",
-            "sub": "None→1",
+            "label": "--page-size=1",
             "edge": "hit"
           },
           {
-            "label": "--chunked-prefill-size",
-            "sub": "None→后端定",
+            "label": "--chunked-prefill-size=后端定",
             "edge": "hit"
           }
         ]
       },
       {
         "label": "memory",
-        "sub": "缓存层级",
         "kind": "yellow",
         "children": [
           {
-            "label": "--enable-hierarchical-cache",
-            "sub": "False",
+            "label": "--enable-hierarchical-cache=False",
             "edge": "hit"
           }
         ]
       },
       {
         "label": "exec.kernel",
-        "sub": "算子后端",
         "kind": "purple",
         "children": [
           {
-            "label": "--attention-backend",
-            "sub": "None→自动探测",
+            "label": "--attention-backend=探测",
             "edge": "hit"
           }
         ]
       },
       {
         "label": "spec",
-        "sub": "投机解码",
         "kind": "blue",
         "children": [
           {
-            "label": "--speculative-algorithm",
-            "sub": "None",
+            "label": "--speculative-algorithm=默认关",
             "edge": "miss"
           }
         ]
       },
       {
         "label": "parallel",
-        "sub": "拓扑",
         "kind": "blue",
         "children": [
           {
-            "label": "--tp-size",
-            "sub": "1",
+            "label": "--tp-size=1",
             "edge": "hit"
           }
         ]

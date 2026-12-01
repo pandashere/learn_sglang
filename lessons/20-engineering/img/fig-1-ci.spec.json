@@ -4,46 +4,185 @@
   "subtitle": "文件用 register_*_ci 声明成本与目标 suite；run_suite.py 用 AST 收集并按 LPT 切分；workflow 只负责调度与取数",
   "width": 1220,
   "rows": [
-    {"label": "test/ (repo)", "nodes": [
-      {"id": "unit", "label": "registered/unit/", "kind": "green", "sub": "纯 CPU，镜像 srt/"},
-      {"id": "e2e", "label": "registered/<topic>/", "kind": "green", "sub": "起 server 的 e2e"},
-      {"id": "kernel", "label": "registered/kernels/", "kind": "green", "sub": "算子正确性/基准"},
-      {"id": "manual", "label": "manual/", "kind": "ghost", "sub": "本地调试，不进 CI"}
-    ]},
-    {"label": "discovery", "nodes": [
-      {"id": "reg", "label": "register_cuda_ci(...)", "kind": "accent", "sub": "模块级，AST 解析"},
-      {"id": "collect", "label": "collect_tests()", "kind": "accent", "sub": "ci_register.py"},
-      {"id": "suite", "label": "run_suite.py --suite", "kind": "accent", "sub": "filter + auto_partition"}
-    ]},
-    {"label": "PR CI (.github/workflows)", "nodes": [
-      {"id": "detect", "label": "_pr-test-detect-changes", "kind": "blue", "sub": "paths-filter"},
-      {"id": "gate", "label": "pr-gate", "kind": "blue", "sub": "run-ci + approval"},
-      {"id": "stageA", "label": "stage A", "kind": "yellow", "sub": "pre-flight"},
-      {"id": "stageB", "label": "stage B", "kind": "yellow", "sub": "basic"},
-      {"id": "stageC", "label": "stage C", "kind": "yellow", "sub": "advanced"}
-    ]},
-    {"label": "execution", "nodes": [
-      {"id": "shard", "label": "matrix.partition", "kind": "purple", "sub": "LPT 均衡"},
-      {"id": "run", "label": "run_unittest_files", "kind": "purple", "sub": "每文件独立进程 + 超时"},
-      {"id": "art", "label": "metrics artifact", "kind": "default"},
-      {"id": "night", "label": "nightly / extra", "kind": "default", "sub": "label 或定时触发"}
-    ]}
+    {
+      "label": "test/ (repo)",
+      "nodes": [
+        {
+          "id": "unit",
+          "label": "registered/unit/",
+          "kind": "green",
+          "sub": "纯 CPU，镜像 srt/"
+        },
+        {
+          "id": "e2e",
+          "label": "registered/<topic>/",
+          "kind": "green",
+          "sub": "起 server 的 e2e"
+        },
+        {
+          "id": "kernel",
+          "label": "registered/kernels/",
+          "kind": "green",
+          "sub": "算子正确性/基准"
+        },
+        {
+          "id": "manual",
+          "label": "manual/",
+          "kind": "ghost",
+          "sub": "本地调试，不进 CI"
+        }
+      ]
+    },
+    {
+      "label": "discovery",
+      "nodes": [
+        {
+          "id": "reg",
+          "label": "register_cuda_ci(...)",
+          "kind": "accent",
+          "sub": "模块级，AST 解析"
+        },
+        {
+          "id": "collect",
+          "label": "collect_tests()",
+          "kind": "accent",
+          "sub": "ci_register.py"
+        }
+      ]
+    },
+    {
+      "label": "gate",
+      "nodes": [
+        {
+          "id": "push",
+          "label": "PR push",
+          "kind": "blue",
+          "sub": "标题格式检查"
+        },
+        {
+          "id": "gate",
+          "label": "run-ci + approval",
+          "kind": "blue",
+          "sub": "否则全部 skip"
+        },
+        {
+          "id": "night",
+          "label": "nightly / extra",
+          "kind": "ghost",
+          "sub": "定时或硬件 label"
+        }
+      ]
+    },
+    {
+      "label": "PR CI",
+      "nodes": [
+        {
+          "id": "detect",
+          "label": "detect-changes",
+          "kind": "yellow",
+          "sub": "paths-filter"
+        },
+        {
+          "id": "stageA",
+          "label": "stage A",
+          "kind": "yellow",
+          "sub": "pre-flight"
+        },
+        {
+          "id": "stageBC",
+          "label": "stage B / C",
+          "kind": "yellow",
+          "sub": "basic / advanced"
+        }
+      ]
+    },
+    {
+      "label": "execution",
+      "nodes": [
+        {
+          "id": "suite",
+          "label": "run_suite.py --suite",
+          "kind": "accent",
+          "sub": "filter + LPT partition"
+        },
+        {
+          "id": "run",
+          "label": "run_unittest_files",
+          "kind": "purple",
+          "sub": "每文件独立进程"
+        },
+        {
+          "id": "art",
+          "label": "metrics artifact",
+          "kind": "default",
+          "sub": "test/metrics-*.json"
+        }
+      ]
+    }
   ],
   "links": [
-    {"from": "unit", "to": "reg"},
-    {"from": "e2e", "to": "reg"},
-    {"from": "kernel", "to": "reg"},
-    {"from": "manual", "to": "collect", "label": "不扫描", "dashed": true},
-    {"from": "reg", "to": "collect", "label": "literal est_time"},
-    {"from": "collect", "to": "suite", "label": "CIRegistry[]"},
-    {"from": "detect", "to": "gate", "label": "改动的路径"},
-    {"from": "gate", "to": "stageA"},
-    {"from": "stageA", "to": "stageB"},
-    {"from": "stageB", "to": "stageC"},
-    {"from": "suite", "to": "shard", "label": "--auto-partition-*"},
-    {"from": "shard", "to": "run"},
-    {"from": "run", "to": "art"},
-    {"from": "night", "to": "run", "dashed": true},
-    {"from": "stageB", "to": "shard", "label": "self_name", "dashed": true}
+    {
+      "from": "unit",
+      "to": "reg"
+    },
+    {
+      "from": "e2e",
+      "to": "reg"
+    },
+    {
+      "from": "kernel",
+      "to": "reg"
+    },
+    {
+      "from": "manual",
+      "to": "collect",
+      "dashed": true,
+      "label": "不扫描"
+    },
+    {
+      "from": "reg",
+      "to": "collect",
+      "label": "literal est_time"
+    },
+    {
+      "from": "push",
+      "to": "gate",
+      "label": "label"
+    },
+    {
+      "from": "gate",
+      "to": "detect",
+      "label": "放行"
+    },
+    {
+      "from": "night",
+      "to": "stageBC",
+      "dashed": true,
+      "label": "定时/extra"
+    },
+    {
+      "from": "detect",
+      "to": "stageA",
+      "label": "选 suite"
+    },
+    {
+      "from": "stageA",
+      "to": "stageBC",
+      "label": "通过"
+    },
+    {
+      "from": "stageBC",
+      "to": "suite",
+      "label": "按 suite 分片"
+    },
+    {
+      "from": "suite",
+      "to": "run"
+    },
+    {
+      "from": "run",
+      "to": "art",
+      "label": "上传"
+    }
   ]
 }

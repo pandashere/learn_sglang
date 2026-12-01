@@ -1,50 +1,145 @@
 {
   "type": "arch",
-  "title": "模型层与量化层的层次关系",
-  "subtitle": "架构名进注册表，loader 把 quant_config 逐层注入；每个线性层再向量化方法要权重与 GEMM",
-  "width": 1240,
+  "title": "模型层与量化层的层次关系（以 FP8 为例）",
+  "subtitle": "左列：架构名 → 模型 → 层 → 线性层；右列：quant_config → 配置类 → 量化方法 → 同一线性层。最后一行为同层兄弟（以 qkv 为例）",
+  "width": 1100,
   "rows": [
-    {"label": "checkpoint", "nodes": [
-      {"id": "config", "label": "config.json", "sub": "architectures", "mono": true},
-      {"id": "ckpt", "label": "*.safetensors", "sub": "weight shards", "mono": true},
-      {"id": "qcfg", "label": "quantization_config", "sub": "fp8 / awq / ...", "mono": true, "kind": "yellow"}
-    ]},
-    {"label": "registry", "nodes": [
-      {"id": "mreg", "label": "ModelRegistry", "sub": "arch → class", "kind": "blue"},
-      {"id": "scan", "label": "import_model_classes", "sub": "EntryClass", "kind": "blue"},
-      {"id": "qreg", "label": "QUANTIZATION_METHODS", "sub": "name → config", "kind": "yellow"}
-    ]},
-    {"label": "quantization", "nodes": [
-      {"id": "qbase", "label": "QuantizationConfig", "sub": "get_quant_method()", "kind": "yellow"},
-      {"id": "fp8", "label": "Fp8LinearMethod", "sub": "weight / weight_scale", "kind": "yellow"},
-      {"id": "awq", "label": "AWQLinearMethod", "sub": "qweight / qzeros / scales", "kind": "yellow"}
-    ]},
-    {"label": "model", "nodes": [
-      {"id": "llama", "label": "LlamaForCausalLM", "sub": "config, quant_config", "kind": "accent", "bold": true},
-      {"id": "lmodel", "label": "LlamaModel", "sub": "embed + layers", "kind": "accent"},
-      {"id": "layer", "label": "LlamaDecoderLayer", "sub": "self_attn + mlp", "kind": "accent"}
-    ]},
-    {"label": "layers", "nodes": [
-      {"id": "qkv", "label": "QKVParallelLinear", "sub": "按 head 切", "kind": "green"},
-      {"id": "o", "label": "RowParallelLinear", "sub": "按 K 切 + all-reduce", "kind": "green"},
-      {"id": "gateup", "label": "MergedColumnParallelLinear", "sub": "packed gate/up", "kind": "green"},
-      {"id": "moe", "label": "FusedMoE", "sub": "router + top-k + experts", "kind": "purple"}
-    ]}
+    {
+      "label": "checkpoint",
+      "nodes": [
+        {
+          "id": "config",
+          "label": "config.json",
+          "sub": "architectures[0]",
+          "mono": true
+        },
+        {
+          "id": "qcfg",
+          "label": "quantization_config",
+          "sub": "fp8 / awq / ...",
+          "mono": true,
+          "kind": "yellow"
+        }
+      ]
+    },
+    {
+      "label": "registry",
+      "nodes": [
+        {
+          "id": "mreg",
+          "label": "ModelRegistry",
+          "sub": "arch → class",
+          "kind": "blue"
+        },
+        {
+          "id": "qreg",
+          "label": "QUANTIZATION_METHODS",
+          "sub": "name → config",
+          "kind": "yellow"
+        }
+      ]
+    },
+    {
+      "label": "model",
+      "nodes": [
+        {
+          "id": "llama",
+          "label": "LlamaForCausalLM",
+          "sub": "config, quant_config",
+          "kind": "accent",
+          "bold": true
+        },
+        {
+          "id": "fp8cfg",
+          "label": "Fp8Config",
+          "sub": "from_config()",
+          "kind": "yellow"
+        }
+      ]
+    },
+    {
+      "label": "layer",
+      "nodes": [
+        {
+          "id": "layer",
+          "label": "LlamaDecoderLayer",
+          "sub": "self_attn + mlp",
+          "kind": "accent"
+        },
+        {
+          "id": "fp8m",
+          "label": "Fp8LinearMethod",
+          "sub": "create_weights / apply",
+          "kind": "yellow"
+        }
+      ]
+    },
+    {
+      "label": "linear",
+      "nodes": [
+        {
+          "id": "merged",
+          "label": "MergedColumnParallelLinear",
+          "sub": "gate/up 打包",
+          "kind": "green"
+        },
+        {
+          "id": "qkv",
+          "label": "QKVParallelLinear",
+          "sub": "每卡 [3072, 4096] @ TP=2",
+          "kind": "green"
+        },
+        {
+          "id": "moe",
+          "label": "FusedMoE",
+          "sub": "router + top-k + experts",
+          "kind": "purple"
+        }
+      ]
+    }
   ],
   "links": [
-    {"from": "config", "to": "mreg", "label": "architectures[0]"},
-    {"from": "ckpt", "to": "scan", "label": "load_weights"},
-    {"from": "qcfg", "to": "qreg", "label": "get_quantization_config", "color": "yellow"},
-    {"from": "mreg", "to": "llama", "label": "resolve_model_cls"},
-    {"from": "qreg", "to": "qbase", "label": "from_config", "color": "yellow"},
-    {"from": "qbase", "to": "fp8", "label": "fp8", "color": "dim"},
-    {"from": "qbase", "to": "awq", "label": "awq", "color": "dim"},
-    {"from": "qbase", "to": "llama", "label": "quant_config=", "color": "yellow"},
-    {"from": "llama", "to": "lmodel", "label": "self.model"},
-    {"from": "lmodel", "to": "layer", "label": "layers[i]"},
-    {"from": "layer", "to": "qkv", "label": "quant_config="},
-    {"from": "layer", "to": "o", "label": ""},
-    {"from": "layer", "to": "gateup", "label": "mlp"},
-    {"from": "layer", "to": "moe", "label": "MoE 模型"}
+    {
+      "from": "config",
+      "to": "mreg",
+      "label": "architectures[0]"
+    },
+    {
+      "from": "qcfg",
+      "to": "qreg",
+      "label": "quantization",
+      "color": "yellow"
+    },
+    {
+      "from": "mreg",
+      "to": "llama",
+      "label": "resolve_model_cls"
+    },
+    {
+      "from": "qreg",
+      "to": "fp8cfg",
+      "label": "from_config",
+      "color": "yellow"
+    },
+    {
+      "from": "llama",
+      "to": "layer",
+      "label": "layers[i]"
+    },
+    {
+      "from": "fp8cfg",
+      "to": "fp8m",
+      "label": "get_quant_method",
+      "color": "yellow"
+    },
+    {
+      "from": "layer",
+      "to": "qkv"
+    },
+    {
+      "from": "fp8m",
+      "to": "qkv",
+      "color": "yellow"
+    }
   ]
 }

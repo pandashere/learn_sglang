@@ -8,7 +8,9 @@
 的请求、被切成几段的预填充请求，谁先上、谁等下一轮。第二，**长 prompt 怎么办**：一条 3000
 token 的 prompt 不能一口气塞进显存，得切成块，块与块之间还要把已经算好的 KV 保住。第三，
 **CPU 怎么不挡 GPU**：采样、组 batch、分配槽位都是 Python 活，如果每步都等 GPU 跑完再干，
-GPU 就会周期性空转；`event_loop_overlap` 就是为这件事存在的。
+GPU 就会周期性空转；`event_loop_overlap` 就是为这件事存在的。先澄清一个常见误解：3000 token
+的 prompt 在很多配置下塞得下，chunked prefill 不是为了救 OOM，而是把单步的 token 预算关进
+一个上限里，免得一条长 prompt 占住整步 GPU、把正在 decode 的请求拖出毛刺。
 
 不读这一章，后面几章会卡在具体位置上：第 8 章的 `RadixCache.match_prefix` 是谁在什么时机
 调的、第 9 章的 `alloc_for_extend` 拿到的 `extend_lens` 从哪来、第 10 章的 `ForwardBatch`
@@ -70,17 +72,27 @@ attention kernel 怎么读这些槽位，分别留给第 8、9、11 章。本章
 
 ## 一、模块总览：它在系统里的位置
 
-Scheduler 是每个 TP rank 一个的常驻进程（Ray 模式例外），进程内持有 `TpModelWorker`，
+Scheduler 是每个 `(pp_rank, tp_rank)` 一个的常驻进程（Ray 模式例外），进程内持有 `TpModelWorker`，
 后者再持有 `ModelRunner` 与 KV 池。它**负责**：收请求、排队、决定每步跑什么、分配与释放
 KV 槽位、把结果送回 TokenizerManager/DetokenizerManager。它**不负责**：tokenize/detokenize
 （在另外两个 manager 进程）、attention 的具体算法、KV 池的物理布局。
 
-先看它内部有什么。图 7-1 把三类东西分开画：调度状态（队列与 batch）、决策组件（策略与准入器）、
-以及它只持有引用、不拥有的三块存储。
+在读任何字段之前，先建立几个物理对象的心智模型，本章后面会反复用到：
+
+- **请求行**：`req_to_token_pool` 的一行（编号 `req_pool_idx`），一个请求占一行，行里按位置存
+  它每个 token 的 KV 槽位号；行 0 是填充行，不归任何请求。
+- **KV 槽位**：KV 池里的一个 token 位置。`out_cache_loc` 是"这一步写哪些槽位"的号段：extend
+  一步发 `sum(extend_lens)` 个，decode 一步每请求发 1 个；`req_to_token` 表把
+  `[请求行, 位置]` 翻译成槽位号。
+- **stream**：GPU 上的有序指令队列，不同 stream 可并发。调度器有 `schedule_stream`、
+  `forward_stream`、`copy_stream` 三条。
+- **batch**：`ScheduleBatch` 是"这一步跑哪些行"的描述；请求跨步存在，batch 本身每步新建或合并。
+
+图 7-1 把这些东西分开画：调度状态（队列与 batch）、决策组件（策略与准入器），以及它只持有引用的两块存储（radix cache 留给第 8 章）。
 
 ![图 7-1 Scheduler 的内部结构与它持有的资源](img/fig-1-arch.svg)
 
-图 7-1 Scheduler 的内部结构：队列与 running batch 是调度状态，SchedulePolicy/PrefillAdder 每步被调用一次，KV 池、请求行池、radix cache 由 `kv_cache_builder` 建好后注入。
+图 7-1 Scheduler 的内部结构：`ScheduleBatch（本步）` 是对象而不是动作，`running_batch` 是它的常驻兄弟；绿色线写请求行池，紫色线写 KV 池，两者都由 `kv_cache_builder` 建好后注入。
 
 ### 1.1 初始化顺序：为什么队列排在 KV 池之后
 
@@ -192,9 +204,8 @@ micro-batch 预算：
 
 ### 2.2 `ScheduleBatch`：字段、写者、读者
 
-`ScheduleBatch` 的 docstring 把数据流讲得很清楚：它由 Scheduler 管理、大部分数据在 CPU 上，
-`ForwardBatch` 由 ModelRunner 管理、大部分是 GPU 张量，二者由 `ForwardBatch.init_new`
-直接转换（`schedule_batch.py:21-29`）。核心字段如下。
+`ScheduleBatch` 由 Scheduler 管理、大部分数据在 CPU 上；`ForwardBatch` 由 ModelRunner 管理、
+大部分是 GPU 张量，二者由 `ForwardBatch.init_new` 直接转换（`schedule_batch.py:21-29`）。
 
 | 字段 | 形状 / 含义 | 谁写 | 谁读 |
 |---|---|---|---|
@@ -219,6 +230,17 @@ micro-batch 预算：
    的请求（例外：`decoding_reqs` 里的混排行）。
 4. `out_cache_loc` 会在 `filter_batch` / `merge_batch` 里被置 `None`，下一次
    `prepare_for_*` 重新分配；不要在两次 prepare 之间读它。
+
+字段落在具体数字上是什么样？取第六节 S2 那一步（A 已算完 2048、B 首次进场）：
+
+| 字段 | 值 | 说明 |
+|---|---|---|
+| `reqs` | `[A, B]` | 两行，顺序就是后面所有张量的行顺序 |
+| `seq_lens` | `[3000, 1096]` | 这一步之后每行的序列长度 |
+| `prefix_lens` | `[2048, 0]` | A 的前 2048 个 token 已在缓存里 |
+| `extend_lens` | `[952, 1096]` | 本步真正 forward 的 token 数 |
+| `out_cache_loc` | 长度 `2048` | `952 + 1096`，这一批要写的 KV 槽位 |
+| `req_pool_indices` | `[1, 2]` | A、B 各占一行（行 0 是填充行） |
 
 字段的来源在 `prepare_for_extend` 开头一次性算好：
 
@@ -257,7 +279,8 @@ micro-batch 预算：
 - `extend_end`：这一步 forward 到哪个位置为止。新请求默认等于总长；被切成块时小于总长。
 - `extend_len = extend_end - prefix_len`：本步 forward 的 token 数。
 
-`extend_end` 是唯一可被调度器改写的量。续块时 `init_next_round_input` 会先用 radix cache
+`extend_end` 是调度器每步**直接设定**的切点；`prefix_len` 不直接设，而由 checkpoint（推到
+`extend_end`）或 retract（清 0）间接触发。续块时 `init_next_round_input` 会先用 radix cache
 重新匹配前缀（`req.py:1033` 起）；若别的请求也用了这段前缀，匹配到的 `prefix_len` 会更大，
 块相应变短。
 
@@ -281,11 +304,11 @@ decode 的准备就是一次"每行一个槽位"的分配（`schedule_batch.py:1
 `batch_record_buf` 里（`scheduler.py:5431` 的 `record_batch_in_overlap`），原地改会改到
 正在被 GPU 读的缓冲区。
 
-图 7-2 把这条路径画成一次跨组件的往返。
+图 7-2 把这条路径按因果顺序排开，并标出 k/k-1——同一个 batch 的入队与 forward 在同一轮，结果却要到下一轮才处理。
 
 ![图 7-2 一个 batch 的一生](img/fig-2-batch-life.svg)
 
-图 7-2 一个 batch 的一生：入队 → 组 batch → 分配 KV → forward → 采样/中继 → 处理结果与回收。
+图 7-2 一个 batch 的一生：第 k 轮组 batch(k)、分配槽位、发起 forward(k)，随后处理的是 `result(k-1)`；`next_token_ids(k)` 要到第 k+1 轮才被消费。
 
 ## 三、主流程逐步拆解
 
@@ -408,10 +431,7 @@ KV、没有请求行，`prefix_len == 0`。
 # python/sglang/srt/managers/schedule_policy.py:1820-1846
         cand_extend_input_len = len(req.full_untruncated_fill_ids) - req.prefix_len
         _rem_tokens = self.grid_continuation_limit(_rem_tokens, cand_extend_input_len)
-        prefix_tokens = 0
-        if is_cp_sharded_padded():
-            # Existing prefix padding can supply part of this chunk's KV rows.
-            prefix_tokens = req.prefix_len
+        # …（CP 分片时 prefix_tokens 的记账略）
         _rem_tokens = self.memory_budget.fit_chunk(
             req,
             state_slots=self._state_slots_for_req(req),
@@ -436,7 +456,17 @@ KV、没有请求行，`prefix_len == 0`。
 ```
 
 `truncated` 为真才算"切了"，才会把请求放进 `chunked_reqs`；否则这一块就是最后一块。
-`floor_chunked_tokens` 负责把长度对齐到 page（本例 `page_size=1`，所以不改变数值）。
+这段代码里五个不熟悉的符号各自回答一个问题：
+
+| 符号 | 回答的问题 |
+|---|---|
+| `fit_chunk` | 内存池允许的最大 chunk 是多少 token（放不下返回 `None`，本步等） |
+| `_state_slots_for_req` | 这个请求还要几个递归状态槽（纯 attention 模型为 0） |
+| `_swa_new_tokens` | 它后面还要 decode 多少 token，用来给滑动窗口留余量 |
+| `grid_continuation_limit` | 续块要不要对齐到 mamba checkpoint 的网格 |
+| `mamba_chunk_grid` | 那条网格的步长；非混合模型为 1，等于不对齐 |
+
+`floor_chunked_tokens` 再把长度对齐到 page 与该网格（本例 `page_size=1`、非 mamba，数值不变）。
 
 准入循环结束后，`ScheduleBatch.init_new` 建 batch、`prepare_for_extend()` 分配槽位，
 `new_batch.contains_last_prefill_chunk` 记录"这批里是否含最后一块"。
@@ -471,7 +501,7 @@ prefill batch，`forward_mode` 仍是 `EXTEND`，但行里既有 prefill 也有 
 
 ### 3.4 第 3 步：`run_batch` 与 `ScheduleBatch → ForwardBatch`
 
-`run_batch` 负责"把 batch 变成一次 forward"，并处理 overlap 与投机解码的差异。普通情况下：
+`run_batch` 把 batch 变成一次 forward；普通（非 overlap、非投机）路径如下：
 
 ```python
 # python/sglang/srt/managers/tp_worker.py:672-699
@@ -573,11 +603,7 @@ overlap 版本把顺序调成"先发起下一步、再处理上一步"：
             process_last_batch_early = self.should_process_last_batch_early(
                 self.last_batch
             )
-            if process_last_batch_early:
-                pop_and_process()
-                # …
-                if self.enable_unified_memory:
-                    self.token_to_kv_pool_allocator.flush_opportunistic()
+            # …（early 分支会先 pop_and_process，见 4.3）
 
             # Get the next batch to run
             plan = self.get_next_batch_to_run(
@@ -606,21 +632,27 @@ overlap 版本把顺序调成"先发起下一步、再处理上一步"：
                 self.on_idle()
 ```
 
-注意第 2334 行发起 forward、第 2337 行入队、第 2343-2345 行才处理"上一步"的结果。所以一
-步迭代里，CPU 干的是：组 batch（第 k+1 步）→ 发起 forward（第 k 步）→ 处理结果（第 k-1 步）。
-GPU 在 CPU 组 batch 时跑的是上一步的 forward，这就是重叠。
+记法统一一下：本轮 `get_next_batch_to_run` 产出的是**本步** `batch(k)`，`run_batch` 发起
+`forward(k)`，而 `pop_and_process` 处理的是**上一步**的 `result(k-1)`（`should_process_last_batch_early`
+会在组 batch 之前提前处理，见 4.3）。第 2334 行发起、第 2337 行入队、第 2343-2345 行才处理
+`k-1`。所以一步迭代里 CPU 干的是：组 `batch(k)` → 发起 `forward(k)` → 处理 `result(k-1)`；
+GPU 在 CPU 组 `batch(k)` 时跑的是 `forward(k-1)`，这就是重叠。
 
 ### 4.2 靠什么重叠：三条通道，一个同步点
+
+**stream 是 GPU 上的有序指令队列**，同一 stream 内按序执行、不同 stream 可并发；
+`A.wait_stream(B)` 只保证 A 排在 B 之后，**不让 CPU 等**——主机唯一的阻塞点是
+`copy_done.synchronize()`。
 
 | 机制 | 做什么 | 源码 |
 |---|---|---|
 | `result_queue` + `last_batch` | 结果留在队列里，下一步再处理；`batch.copy()` 出快照，避免与原地修改竞争 | `scheduler.py:2337`、`schedule_batch.py:1938` |
 | `FutureMap` | 上一步采到的 token、新的 `seq_lens` 写在按请求行索引的 GPU 缓冲里，下一步 forward 直接 gather | `overlap_utils.py:309`、`scheduler.py:5640` |
-| `copy_stream` | 结果 D2H 排在 forward 流之后，但不阻塞主机 | `scheduler.py:5994-6020` |
+| `copy_stream` | 结果 D2H 排在 forward 流之后，但不阻塞主机 | `scheduler.py:5994-6013` |
 | 同步点 | `process_batch_result` 开头 `result.copy_done.synchronize()`：只在这里等 GPU | `batch_result_processor.py:410`、`:1165` |
 
 ```python
-# python/sglang/srt/managers/scheduler.py:5994-6020
+# python/sglang/srt/managers/scheduler.py:5994-6013
     def _copy_result_to_cpu(
         self, batch_result: GenerationBatchResult, batch: ScheduleBatch
     ) -> None:
@@ -641,30 +673,24 @@ GPU 在 CPU 组 batch 时跑的是上一步的 forward，这就是重叠。
         with self.copy_stream_ctx:
             if not self.enable_async_d2h_copy:
                 copy_fn()
-            elif batch.return_hidden_states or batch.spec_algorithm.is_dspark():
-                # …
-                copy_fn()
-            else:
-                batch_result.copy_done = self.async_d2h_worker.submit(copy_fn)
+            # …（另有 CC 场景：copy 交给 worker 线程，copy_done 由它兑现）
 ```
 
 `copy_stream.wait_stream(self.forward_stream)` 是设备端的排序（D2H 必须等 forward 写完），
 不是主机阻塞。主机真正阻塞的位置在结果处理开头：`copy_done.synchronize()`。因为那时
 forward 已经发起了一整步，同步等待通常只等到"早就跑完"的复制。
 
-图 7-3 把这两个流和队列画在同一张时间轴上。
+图 7-3 把 CPU、GPU、copy 三条 lane 画在同一时间轴上：横轴是时间，条的长度就是占用时长，阴影区是真正重叠的那一段。
 
 ![图 7-3 overlap 的一步](img/fig-3-overlap.svg)
 
-图 7-3 overlap 的流水：发起 forward(k) → 在 copy_stream 排 D2H → 结果入队 → 处理上一轮结果 → 组并发起第 k+1 步。
+图 7-3 overlap 的时间轴：CPU 发起 forward(k) 后立刻返回，处理 result(k-1) 时只在黄线处等一次；组 batch(k+1) 与 forward(k) 在阴影区重叠；copy(k) 排在 forward(k) 之后，供下一轮处理。
 
 ### 4.3 为什么 `result_queue` 里最多一项
 
-`pop_and_process` 每步只弹一项，`last_batch` 每步只保留一个 batch。若某一步没有 batch
-（idle），队列会短暂为空，由 `elif batch is None` 的分支处理。这个"一步流水"让内存与状态
-都可预测：最多一个 forward 在飞、最多一个结果在等。反方向的例外是 `should_process_last_batch_early`：开启
-`SGLANG_DISABLE_OVERLAP_AFTER_PREFILL`、或下一步的 grammar bitmask 依赖上一步结果时，
-必须提前处理，宁可牺牲重叠。
+`pop_and_process` 每步只弹一项、`last_batch` 每步只留一个 batch，所以最多一个 forward 在飞、
+最多一个结果在等。例外是 `should_process_last_batch_early`：开
+`SGLANG_DISABLE_OVERLAP_AFTER_PREFILL`、或下一步 grammar bitmask 依赖上一步结果时会提前处理。
 
 ## 五、调度策略与抢占
 
@@ -694,9 +720,11 @@ forward 已经发起了一整步，同步等待通常只等到"早就跑完"的�
 
 ### 5.2 抢占：两条完全不同的路径
 
-**路径 A：优先级抢占**，发生在 prefill 准入时。当新请求比运行中的请求优先级高、且高出的
-差值超过阈值，`PrefillAdder.preempt_to_schedule` 会把低优先级请求踢出 running batch，
-腾出 KV 给新请求：
+**路径 A：优先级抢占**，发生在 prefill 准入时。判断式是
+`priority_diff > priority_scheduling_preemption_threshold`，阈值默认 **10**
+（`arg_groups/fields/schedule.py:159-162`）。方向由"数值大优先还是小优先"决定：默认数值大
+优先，所以新请求 priority=25、运行中=10 时差值 15 > 10，会抢占；新请求=15 时差值 5，不抢。
+`PrefillAdder.preempt_to_schedule` 把低优先级请求踢出 running batch，腾出 KV 给新请求：
 
 ```python
 # python/sglang/srt/managers/schedule_policy.py:2568-2587
@@ -743,24 +771,7 @@ disable_priority_preemption and not enable_unified_memory`（`scheduler.py:1636-
 `request_retirer.retract` 里最关键的一行是 `checkpoint=False`：
 
 ```python
-# python/sglang/srt/managers/scheduler_components/request_retirer.py:117-139
-    def retract(self, req: Req, *, offload_kv: bool) -> bool:
-        """Release a retracted request's memory uncheckpointed; return whether it can resume."""
-        if req.kv.holds_kv and self.hisparse_coordinator is not None:
-            self.hisparse_coordinator.release_request(req)
-        # …
-        if get_disagg().disaggregation_mode != "decode":
-            resumable = req.resumable_by_reprefill
-        elif offload_kv:
-            resumable = backup_kv_cache(
-                req,
-                self.tree_cache,
-                self.tree_cache.req_to_token_pool,
-                self.tree_cache.token_to_kv_pool_allocator,
-                get_disagg().disaggregation_decode_retraction_backup,
-            )
-        else:
-            resumable = req.resumable_by_rebootstrap
+# python/sglang/srt/managers/scheduler_components/request_retirer.py:133-139
         # TODO (csy): for preempted requests, we may want to insert into the tree
         if req.kv.holds_kv or req.kv.holds_mamba:
             release_kv_cache(req, self.tree_cache, checkpoint=False)
@@ -778,38 +789,37 @@ disable_priority_preemption and not enable_unified_memory`（`scheduler.py:1636-
 | 计数 | `retraction_count += 1`、`is_retracted = True`、`retracted_stain = True` | 统计与"曾被撤回"的标记 |
 | 队列 | `_add_request_to_queue(req, is_retracted=True)` | 回到等待队列，重新走准入 |
 
-`checkpoint=False` 意味着**被抢占请求已经算过的 KV 不会进前缀缓存**（源码里的 TODO 也承认
-这一点），所以它通常要从头重算 prompt，唯一能省的是"别的请求已经缓存过的前缀"。撤回的代价
-因此与 prompt 长度成正比，而不是与已生成长度成正比。
+`checkpoint=False` 意味着**被抢占请求已经算过的 KV 不会进前缀缓存**（源码 TODO 也承认），
+所以它通常要从头重算 prompt，唯一能省的是"别的请求已经缓存过的前缀"；撤回代价因此与 prompt
+长度成正比，而不是与已生成长度成正比。
 
 ## 六、一个可算的例子
 
-配置：3 个请求 A/B/C，prompt 长度 3000/1500/500，`max_new_tokens` 分别 2/3/2；
+配置：3 个请求 A/B/C，prompt 长度 3000/1500/500，`max_new_tokens` 2/3/2；
 `--chunked-prefill-size 2048`、`--max-running-requests 2`、`page_size=1`、KV 池足够大
-（总占用 5004 token）、三个 prompt 无共享前缀、`--enable-mixed-chunk` 默认关闭。单卡
-`pp_size=1`，故 `pp_max_micro_batch_size` 默认就是 2；`--max-prefill-tokens` 取默认 16384，
-不构成约束。
+（峰值存活 4502，累计分配 5004）、无共享前缀、`--enable-mixed-chunk` 关闭。单卡 `pp_size=1`，
+故 `pp_max_micro_batch_size=2`；`--max-prefill-tokens` 默认 16384，不构成约束。
 
-图 7-4 把 2048 的预算如何被 A 和 B 分掉画成了动画；下表是逐步对账。
+两列必须分开看：**本步分配**是这步新写的 KV；**本步末存活**是该释放的都释放后还占着的量。
+`累计分配` 只是各步之和，用来和"三个请求结束时的长度之和"对账，**不是**任何时刻的占用。
 
-![图 7-4 chunked prefill 的切分](img/fig-4-chunking.svg)
-
-图 7-4 同一份 2048 token 预算在 A/B/C 之间的流转：S2 里 A 只需 952，剩下的 1096 才轮到 B。
-
-| 步 | batch 组成（模式） | 这一步的准入 / 切分 | KV 分配 | 步末已占 KV | 请求行 | 输出 |
-|---|---|---|---|---|---|---|
-| S1 | A `[0,2048)`（EXTEND） | A 要 3000 > 2048，切 2048，成为 `chunked_req` | +2048 | A 2048 | A=1（空 1） | 无（中间块不提交） |
-| S2 | A `[2048,3000)` + B `[0,1096)`（EXTEND） | A 续 952 收尾；本步剩 1096，B 的 1500 被切到 1096 | +2048 | A 3000，B 1096 | A、B=2（满） | A：a1；B 无 |
-| S3 | B `[1096,1500)`（EXTEND） | B 续 404 收尾；C 需要新行但 2 行都占着，拒绝；A 本步不 decode | +404 | A 3000，B 1500 | A、B=2 | B：b1 |
-| S4 | A、B（DECODE） | 无新 prefill | +2 | A 3001，B 1501 | A 完成→释放 1 行，B=1 | A：a2（完成）；B：b2 |
-| S5 | C `[0,500)`（EXTEND） | A 的行空出，C 准入（500 一次装下） | +500 | B 1501，C 500 | B、C=2 | C：c1；B 本步不 decode |
-| S6 | B、C（DECODE） | 无新 prefill | +2 | B 1502，C 501 | B、C 完成，全部释放 | B：b3（完成）；C：c2（完成） |
-| S7 | 空（idle） | waiting 空 | 0 | 0（已全部转为可淘汰） | 0 | — |
+| 步 | batch（模式） | 准入 / 切分 | 本步分配 | 累计分配 | 本步末存活 | 请求行 | 输出 |
+|---|---|---|---|---|---|---|---|
+| S1 | A `[0,2048)`（EXTEND） | A 要 3000 > 2048，切 2048，成为 `chunked_req` | +2048 | 2048 | **2048**（A 2048） | A=1 | 无（中间块） |
+| S2 | A `[2048,3000)` + B `[0,1096)`（EXTEND） | A 续 952 收尾；本步剩 1096，B 的 1500 被切到 1096 | +2048 | 4096 | **4096**（A 3000 + B 1096） | A、B=2 | A：a1；B 无 |
+| S3 | B `[1096,1500)`（EXTEND） | B 续 404 收尾；C 要新行但 2 行都占着，拒绝；A 本步不 decode | +404 | 4500 | **4500**（A 3000 + B 1500） | A、B=2 | B：b1 |
+| S4 | A、B（DECODE） | 无新 prefill | +2 | 4502 | **1501**（A 释放前 4502） | A 完成→释放 1 行，B=1 | A：a2（完成）；B：b2 |
+| S5 | C `[0,500)`（EXTEND） | A 的行空出，C 准入（500 一次装下） | +500 | 5002 | **2001**（B 1501 + C 500） | B、C=2 | C：c1；B 本步不 decode |
+| S6 | B、C（DECODE） | 无新 prefill | +2 | 5004 | **0**（B、C 释放前 2003） | B、C 完成，全部释放 | B：b3（完成）；C：c2（完成） |
+| S7 | 空（idle） | waiting 空 | 0 | 5004 | **0** | 0 | — |
 
 对账：
 
-- **KV 分配** 2048 + 2048 + 404 + 2 + 500 + 2 = 5004；**步末占用** 3001 + 1502 + 501 = 5004。
-  两边相等，说明没有漏记或双记。
+- **累计分配** 2048 + 2048 + 404 + 2 + 500 + 2 = 5004，等于三个请求结束时的长度之和
+  3001 + 1502 + 501 = 5004。两边相等只说明"每步写过的都记账了"，**不代表同时占用**。
+- **存活曲线**（步末）2048 → 4096 → 4500 → 1501 → 2001 → 0；峰值出现在 S4 释放前：
+  **4502**（A 3001 + B 1501），不是 5004。A 在 S4 完成时把 3001 个槽位交给 radix tree（可被
+  淘汰）并放掉请求行，所以从 S5 起 A 不再计入存活；它的 3001 只出现在"累计"与"释放前"两处。
 - **切点**：S2 的 1096 不是任何配置值，而是 `2048 - 952`（A 的剩余长度）。换成 A 长 2800，
   S2 就会是 A 752 + B 1296。
 - **并发上限与让路**：S4 之前 A、B 各占一行，所以 C 在 S3 被拒；S4 末 A 结束、行释放，C 才能
@@ -818,10 +828,14 @@ disable_priority_preemption and not enable_unified_memory`（`scheduler.py:1636-
   每个带 prefill 的步都会让 running 里的 decode 顺延一步。若开 `--enable-mixed-chunk`，
   A 与 B 会作为 decode 行混进那次 extend forward，步数减少但 kernel 形状更复杂。
 
-一个容易算错的地方：这里的"KV 分配"是**实际占用**，不是准入时记的账。准入时
-`_prefill_charge` 会把 prompt 剩余长度加上 `max_new_tokens` 一起记进预算
-（`schedule_policy.py:2327-2342`）；实际槽位是每步按需分配的，所以 S4/S6 各自只 +2。
-例子里的池子足够大，记账从未成为约束。
+先读表，再看图 7-4：它把同一组数字画成"每步 2048 的预算条 + 三个请求的请求行占用"。
+
+![图 7-4 chunked prefill 的预算与请求行](img/fig-4-chunking.svg)
+
+图 7-4 每步的 2048 token 预算条与请求行占用（编号 S1-S6 同下表）；灰段是没用掉的预算，红叉是 C 在 S3 因两行都满被拒；右侧"存活"是步末还真实占着的 KV。
+
+准入记账与实际占用也不是一回事：`_prefill_charge` 会把 prompt 剩余长度加上 `max_new_tokens`
+记进预算（`schedule_policy.py:2327-2342`），实际槽位却每步按需分配，所以 S4/S6 只 +2。
 
 ## 七、边界、并发与错误路径
 
@@ -832,26 +846,23 @@ disable_priority_preemption and not enable_unified_memory`（`scheduler.py:1636-
 
 **准入失败有一个专门的结果 `UNSCHEDULABLE`。** 它的语义不是"等一等"，而是"永远等不到"：
 请求需要的 KV 只能靠别人释放，而没有任何持有者会释放。这种请求会被 `_abort_unavailable`
-（定义在 `scheduler.py:4109`，调用点在 `:5043-5050`）abort 并给客户端明确错误，不留在队列里
-制造队头阻塞。
+（`scheduler.py:4109`，调用点 `:5043-5050`）abort，不留在队列里制造队头阻塞。
 
-**abort 是延迟生效的。** 客户端 abort 一个正在 chunked prefill 的请求时，调度器不能立刻拆
-它——上一步 forward 可能还在写它的 KV。`abort_request` 只记录 `_pending_chunked_abort_req`，
-下一步 `process_pending_chunked_abort` 才清 `chunked_reqs`（`scheduler.py:4346` 起的注释）。
-在 overlap 下结果晚一步到，batch 里还带着这个请求，所以这个延迟是必须的。
+**abort 是延迟生效的。** 正在 chunked prefill 的请求不能立刻拆——上一步 forward 可能还在写
+它的 KV。`abort_request` 只记录 `_pending_chunked_abort_req`，下一步
+`process_pending_chunked_abort` 才清 `chunked_reqs`（`scheduler.py:4346`）；overlap 下结果晚
+一步到，batch 里还带着它，所以这个延迟是必须的。
 
-**overlap 与"完成"的竞态。** 因为结果晚一步处理，第 k 步发起的 decode 可能包含"这一步结束
-就该完成"的请求。`_reqs_finishing_inflight` 在发起前按 `next_output_finishes_by_length`
-把它们筛掉（`scheduler.py:5328-5338`），避免白跑一步、也避免释放后被仍在飞的结果二次引用。
+**overlap 与"完成"的竞态。** 结果晚一步处理，第 k 步发起的 decode 可能包含"这一步结束就该
+完成"的请求；`_reqs_finishing_inflight` 在发起前按 `next_output_finishes_by_length` 把它们
+筛掉（`scheduler.py:5328-5338`），避免白跑一步、也避免释放后被仍在飞的结果二次引用。
 
 **chunk 与在飞 forward 的写冲突。** overlap 下，下一步开头 stash 上一块 KV 时，上一块的
-forward 可能还没跑完。源码用 `read-done` 事件与 `cache_controller` 的 fence stream 把 host
-备份排到 forward 之后（`scheduler.py:714-721`）。这不属于调度逻辑，但不了解它就会在第 8 章
-误以为 checkpoint 是纯 CPU 操作。
+forward 可能还没跑完；源码用 `read-done` 事件与 `cache_controller` 的 fence stream 把 host
+备份排到 forward 之后（`scheduler.py:714-721`），否则第 8 章会误以为 checkpoint 是纯 CPU 操作。
 
-**PP / DP / 分离式。** 这三类模式各有专用循环（`dispatch_event_loop`，`scheduler.py:7420-7433`）
-或专用分支（`event_loop_pp*`、`dp_attn_adapter`、`disagg_*` 队列），但主干不变，只是批的
-边界与同步点不同，细节见第 13、18 章。
+**PP / DP / 分离式。** 各有专用循环（`dispatch_event_loop`，`scheduler.py:7420-7433`）或分支
+（`event_loop_pp*`、`dp_attn_adapter`、`disagg_*` 队列），主干不变，只是批的边界与同步点不同。
 
 ## 源码坐标
 
@@ -876,21 +887,19 @@ forward 可能还没跑完。源码用 `read-done` 事件与 `cache_controller` 
    `:4610`）。改小它，最先表现是"新请求没有行可占"，而不是"batch 长度被切断"。
 
 2. **误读：`running_batch` 每步新建。**
-   它是常驻对象（`scheduler.py:1441`），`merge_batch` / `filter_batch` / `prepare_for_decode`
-   都在原地改。overlap 之所以要 `batch.copy()`，正是因为原对象下一步还会被改。
+   它是常驻对象（`scheduler.py:1441`），`merge_batch` / `filter_batch` 都在原地改；overlap 要
+   `batch.copy()`，正是因为原对象下一步还会被改。
 
 3. **误读：`ScheduleBatch` 交给 worker 后变成 `ModelWorkerBatch`。**
-   本基线没有这个类；转换是 `TpModelWorker.forward_batch_generation` 里的
-   `ForwardBatch.init_new`（`tp_worker.py:692`）。
+   本基线没有这个类；转换是 `forward_batch_generation` 里的 `ForwardBatch.init_new`（`tp_worker.py:692`）。
 
 4. **误读：chunked prefill 把 prompt 平均切成 N 段。**
-   切点由"本步剩余预算"决定，而预算会被同批其他请求花掉。例子里的 1096 就是这么来的；
-   同一个请求在不同步可能拿到完全不同的块长。
+   切点由"本步剩余预算"决定，预算会被同批其他请求花掉（例子里的 1096）；同一个请求在不同步
+   可能拿到完全不同的块长。
 
 5. **误读：prefill 和 decode 总是在一个 batch 里混跑。**
-   默认 `--enable-mixed-chunk` 关闭，有 prefill 就整步跑 prefill，running 的 decode 顺延。
-   `is_mixed_chunk` 为真时才会 `mix_with_running`，且要求不返回 logprob、无 `input_embeds`、
-   无 beam（`scheduler.py:5139-5148` 附近）。
+   默认 `--enable-mixed-chunk` 关闭，有 prefill 就整步跑 prefill，decode 顺延；开了才会
+   `mix_with_running`，且不能要 logprob、不能有 `input_embeds` 或 beam（`scheduler.py:5139-5148`）。
 
 6. **误读：抢占把请求放回队列就能接着跑，KV 还在。**
    `release_kv_cache(checkpoint=False)` 释放槽位且不入 radix tree；`prefix_len` 归零、
@@ -898,8 +907,7 @@ forward 可能还没跑完。源码用 `read-done` 事件与 `cache_controller` 
 
 ## 自测
 
-1. `event_loop_overlap` 的一步里，CPU 依次做了哪三件事？为什么"处理上一步结果"放在
-   "发起本步 forward"之后？
+1. `event_loop_overlap` 的一步里，CPU 依次做了哪三件事？为什么"处理上一步结果"放在"发起本步 forward"之后？
 2. `ScheduleBatch` 的 `seq_lens` 在 extend 与 decode 两种模式下分别由谁写、写什么值？
    为什么 `prepare_for_decode` 用 `self.seq_lens = self.seq_lens + 1` 而不是 `+= 1`？
 3. 一个 prompt 长 5000、`chunked_prefill_size=2048`、没有其他请求、`page_size=1`，
@@ -913,36 +921,28 @@ forward 可能还没跑完。源码用 `read-done` 事件与 `cache_controller` 
 <details>
 <summary>参考答案</summary>
 
-1. 组下一步 batch（`get_next_batch_to_run`）、发起 forward（`run_batch` + 入 `result_queue`）、
-   处理上一步结果（`pop_and_process`）。放在后面是为了让 GPU 在 CPU 处理结果时继续跑本步
-   forward；若先处理，CPU 就会在 `copy_done.synchronize()` 上空等。
-2. extend：`prepare_for_extend` 用 `r.extend_end` 一次写定，等于 `prefix_len + extend_len`。
-   decode：`prepare_for_decode` 在分配 1 个槽位后整体 +1。用新建张量是因为上一步 forward
-   的引用还挂在 `batch_record_buf` 里，原地改会污染正在被 GPU 读的缓冲区。
+1. 组本步 batch、发起 forward 并入 `result_queue`、处理上一步结果（`pop_and_process`）。放在
+   后面是为了让 GPU 在 CPU 处理结果时继续跑本步 forward；若先处理，CPU 会在 `copy_done` 上空等。
+2. extend 用 `r.extend_end` 一次写定；decode 在分配 1 个槽位后整体 +1。新建张量是因为上一步
+   forward 的引用还挂在 `batch_record_buf` 里，原地改会污染正在被 GPU 读的缓冲区。
 3. 三步：`[0,2048)`、`[2048,4096)`、`[4096,5000)`；`prefix_len` 0/2048/4096，
    `extend_end` 2048/4096/5000。前两步是中间块，第三步才采样并进入 decode。
-4. `checkpoint_kv_cache` 把这段 KV 挂进 radix tree 后顺手把 `req.prefix_len` 推到
-   `extend_end`（`mem_cache/common.py:253-255`）。不推的话，下一块会从旧的 `prefix_len`
-   开始，把已经算过的 token 再算一遍（并且 KV 槽位会重复分配）。
-5. 因为 `get_next_batch_to_run` 里 `new_batch is not None` 时整步跑 prefill
-   （`scheduler.py:4567-4569`）。要同一步 decode 需开 `--enable-mixed-chunk`；代价是
-   forward 变成一个既有 prefill 行又有 decode 行的混合 batch，且不能要 logprob/`input_embeds`。
+4. `checkpoint_kv_cache` 把这段 KV 挂进 radix tree 后顺手把 `req.prefix_len` 推到 `extend_end`
+   （`mem_cache/common.py:253-255`）；不推的话下一块会从旧位置重算，槽位也会重复分配。
+5. 因为 `new_batch is not None` 时整步跑 prefill（`scheduler.py:4567-4569`）。要同步 decode
+   需开 `--enable-mixed-chunk`，代价是 forward 变成 prefill/decode 混合 batch 且不能要 logprob。
 6. `prefix_len=0`、`extend_end=None`、`last_node=None`、`is_retracted=True`、
-   `retracted_stain=True`，KV 槽位释放且**不**入树。所以只有别的请求此前已经插入树的相同
-   前缀能被 `init_next_round_input` 匹配到。
+   `retracted_stain=True`，KV 释放且**不**入树；只有别的请求已缓存的前缀能被重新命中。
 7. 在 `_get_new_batch_prefill_raw` 的候选循环里（`scheduler.py:4907-4950`），依据
-   `len(adder.can_run_list) >= get_num_allocatable_reqs(...)`；后者取
-   `pp_max_micro_batch_size - running_bs` 与 `req_to_token_pool.available_size()` 的较小值
-   （`scheduler.py:4610-4623`）。
+   `len(adder.can_run_list) >= get_num_allocatable_reqs(...)`，即 `pp_max_micro_batch_size -
+   running_bs` 与 `req_to_token_pool.available_size()` 的较小值（`:4610-4623`）。
 
 </details>
 
 ## 延伸阅读
 
-- `python/sglang/srt/managers/scheduler.py` 里 `Scheduler.__init__` 的注释：它把"为什么是
-  这个初始化顺序"写成了可读的约束。
-- `schedule_policy.py` 里 `shortest-prefill-first` 与 `uniboost` 的排序函数：默认关闭，
-  但能看清"策略"与"准入"是两层。
+- `Scheduler.__init__` 的注释把"为什么是这个初始化顺序"写成了可读的约束；
+  `schedule_policy.py` 的 `shortest-prefill-first` 排序展示了"策略"与"准入"是两层。
 - [第 8 章 RadixAttention 与前缀缓存](../08-radix-cache/README.md)、
   [第 9 章 KV 内存池与分配](../09-kv-memory-pool/README.md)：
   本章只点名了 `checkpoint` / `free_kv_row` / `alloc_for_extend`，它们的内部不变量在那边。

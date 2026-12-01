@@ -39,11 +39,9 @@ TP/PP 的基本含义即可。
 | SRT | SGLang Runtime | 真正跑推理的运行时（服务、调度、执行、缓存） | `python/sglang/srt/` |
 | 前端 DSL | SGLang frontend language | 用 Python 表达 prompt 程序（IR、控制流、并行）的层 | `python/sglang/lang/ir.py` |
 | 路由器 | router | 多引擎部署时决定"请求发给哪个引擎"的独立服务 | `sgl-router/` |
-| 进程池 | process pool | `Engine` 启动的 Scheduler/Detokenizer 子进程集合 | `srt/entrypoints/engine.py:1178` |
 | 基数树 | radix tree | 按 token 前缀组织的 KV 索引结构 | `srt/mem_cache/radix_cache.py` |
 | 分层缓存 | HiCache | 把 KV 扩到 host/disk 的层次化缓存 | `srt/mem_cache/hicache_storage.py` |
 | kernel 注册表 | kernel registry | Python 侧调用 JIT/AOT kernel 的统一入口 | `python/sglang/kernels/registry.py` |
-| 插件 | plugin | 运行时扩展点（attention backend、量化等） | `srt/plugins` |
 
 ## 一、SGLang 到底卖什么
 
@@ -68,7 +66,7 @@ language models"。它由三块组成：
 2. **多引擎**：一个部署可以是多个 SGLang 实例 + 一个 router，router 按桶（bucket）
    和负载/前缀命中选引擎；P/D 分离时分别发给 prefill 与 decode 引擎。
 
-## 二、`python/sglang/` 顶层：三个世界
+## 二、`python/sglang/` 顶层：`srt` 是主战场，`lang` 与 `kernels` 是两侧
 
 ```text
 python/sglang/
@@ -95,7 +93,7 @@ python/sglang/
 
 | 组 | 子包 | 说明 |
 |---|---|---|
-| 北向/控制 | `entrypoints/`（79）、`managers/`（72）、`server_args.py`、`arg_groups/`（95） | HTTP、OpenAI 协议、Tokenizer/Scheduler/Detokenizer、参数 |
+| 北向（northbound，对外协议入口）/控制 | `entrypoints/`（79）、`managers/`（72）、`server_args.py`、`arg_groups/`（95） | HTTP、OpenAI 协议、Tokenizer/Scheduler/Detokenizer、参数 |
 | 缓存 | `mem_cache/`（231）、`connector/`（10）、`kv_canary/`（57） | RadixAttention、KV 池、HiCache、KV 校验 |
 | 执行 | `model_executor/`（75）、`layers/`（504）、`models/`（355） | runner、attention/MoE/量化层、模型实现 |
 | 特性 | `speculative/`（79）、`constrained/`（10）、`lora/`（70）、`multimodal/`（133）、`disaggregation/`（51） | 投机、约束解码、LoRA、多模态、P/D 分离 |
@@ -107,25 +105,31 @@ python/sglang/
 - **`mem_cache/` 231 个文件**排第二：核心只有 `radix_cache.py`、`unified_radix_cache.py`、
   `memory_pool.py` + `allocator/`，其余是变体（SWA、DeepSeek、HiCache）。
 - **`models/` 355 个文件**是模型实现，靠 `models/registry.py` 反查，不要按目录名猜。
+- **`speculative/`** 先读 `eagle_worker_v2.py` 的 `forward`（第 15 章），其余是变体。
+- **`hardware_backend/`** 是厂商差异的隔离层，主线只需知道它存在，不必读。
 
 ## 四、Rust 组件：两块，边界不同
 
 ### 4.1 `sgl-router/`：独立的路由服务
 
 `SGLang router architecture`（`sgl-router/ARCHITECTURE.md`）描述：一个部署 =
-**router + 若干 engine 桶**。桶里可以是统一的引擎组，也可以是分开的 prefill 组与
-decode 组。router 根据负载报告、KV 事件、会话绑定来选择引擎，并处理准入、重试、
+**router + 若干 engine 桶**。桶（bucket）是一组配置相同、可互相替代的引擎实例；
+P/D 分离时就是「prefill 桶 + decode 桶」。桶里可以是统一的引擎组，也可以是分开的
+prefill 组与 decode 组。router 根据负载报告、KV 事件、会话绑定来选择引擎，并处理准入、重试、
 输出解析。
 
-关键点：**router 是独立进程/服务**，它不理解模型内部，只理解"哪个引擎更合适"。
-它和 SGLang 运行时的耦合面是 HTTP + 负载/事件上报。
+关键点：**router 是独立进程/服务**，它不理解模型内部，只理解「哪个引擎更合适」。
+它和引擎的耦合面是两句话：**router → engine 走 HTTP（OpenAI 兼容接口）**；
+**engine → router 是周期性的负载/事件上报**（负载报告、KV 事件），router 据此打分。
 
 ### 4.2 `rust/sglang-radix-tree`：把树核心换成 Rust
 
 `rust/` 下有 7 个 crate：`sglang-radix-tree`、`sglang-server`、`sglang-processor`、
 `sglang-mm`、`sglang-bench`、`sglang-api-types`、`sglang-api-codegen`。其中与课程
-最相关的是 `sglang-radix-tree`：它被编译成 Python 扩展，通过
-`sglang.srt.mem_cache.rust_tree_core` 给 `unified_radix_cache.py` 使用。
+最相关的是 `sglang-radix-tree`：它被编译成 Python 扩展后，由
+`srt/mem_cache/unified_cache/tree_core_registry.py:147` 的
+`register_tree_core_backend("rust", …)` 注册成名为 `rust` 的 tree-core 后端；
+统一缓存在初始化时按配置从注册表里选后端（`rust` 或 `python`）。
 
 这就是为什么第 8 章会同时出现 Python 版 `RadixCache` 与 Rust tree core：**算法在
 Python 里讲，热点结构在 Rust 里跑**。课程只读 Python 侧接口，Rust 内部不展开。
@@ -149,8 +153,9 @@ build-backend = "setuptools.build_meta"
 四个关键点：
 
 1. **torch 版本强绑定**（`torch==2.14.1`）：自定义 kernel 与 torch C++ ABI 绑定。
-2. **setuptools-rust**：把 `rust/` 的 crate 编成 `sglang._rust_*` 之类的扩展；
-   不装 Rust 工具链时部分功能降级（例如 Rust tree core 回退到 Python 实现）。
+2. **setuptools-rust**：把 `rust/` 的 crate 编成 `sglang._rust_*` 之类的扩展。
+   没有 `rust` 后端时，tree-core 注册表里只注册 `python` 后端，统一缓存就选它——
+   这是**选型回退**，不是异常兜底（`tree_core_registry.py`）。
 3. **setuptools-scm**：版本来自 git tag/commit；源码树里通常回退成 `0.0.0.dev0`。
 4. **多平台 pyproject**：`pyproject_cpu.toml`、`pyproject_npu.toml`、
    `pyproject_xpu.toml` 说明 CPU/NPU/XPU 是同一套代码的不同构建目标。
@@ -167,7 +172,7 @@ cd python && pip install -e ".[all]"    # 很重：会编译 kernel 与 Rust
 
 | 目的 | 入口（`文件:行`） | 下一步 |
 |---|---|---|
-| 服务怎么起 | `python/sglang/launch_server.py:19`（`run_server`）→ `srt/entrypoints/engine.py:259`（`class Engine`） | 第 3、4 章 |
+| 服务怎么起 | `python/sglang/launch_server.py:17`（`run_server`）→ `srt/entrypoints/engine.py:259`（`class Engine`） | 第 3、4 章 |
 | 一次请求怎么进来 | `srt/entrypoints/http_server.py` → `srt/entrypoints/openai/` | 第 3、4 章 |
 | 请求怎么被分词与投递 | `srt/managers/tokenizer_manager.py:628`（`class TokenizerManager`） | 第 6 章 |
 | 一次调度步怎么发生 | `srt/managers/scheduler.py:516`（`class Scheduler`）→ `:2249` / `:2286`（两条事件循环） | 第 7 章 |
@@ -186,7 +191,7 @@ SGLang 的结构演进不像 vLLM 那样有"V0/V1"的大断代，但从目录能
 | `pure_swa_radix_cache.py` | 面向滑动窗口注意力的专用树 |
 | `rust/` 与 Python 双实现 | 热点结构逐步下沉到 Rust，Python 侧保留接口 |
 | `hardware_backend/` | 把 GPU 厂商差异（CUDA/ROCm/NPU）从主逻辑里剥离 |
-| `multimodal_gen/` 平级于 `srt/` | 生成式多模态（图像/视频）是另一套 runtime，不在本课程范围 |
+| `multimodal_gen/` 平级于 `srt/` | 生成式多模态（图像/视频）是另一套 runtime：有自己的入口与模型加载，不经过 Scheduler / RadixCache，不在本课程主线 |
 
 判断"读哪份实现"的原则：**看调用点**，不要看文件名的新旧。
 
@@ -194,12 +199,12 @@ SGLang 的结构演进不像 vLLM 那样有"V0/V1"的大断代，但从目录能
 
 | 文件 | 规模 | 内容 |
 |---|---|---|
-| `python/pyproject.toml` | 150+ 行 | 构建系统与依赖（torch 固定版本） |
+| `python/pyproject.toml` | 290 行 | 构建系统与依赖（torch 固定版本） |
 | `python/sglang/launch_server.py` | 100+ 行 | 启动入口 `run_server` |
-| `python/sglang/srt/entrypoints/engine.py` | 1.4k 行 | `Engine` 与 `_launch_subprocesses` |
+| `python/sglang/srt/entrypoints/engine.py` | 2,193 行 | `Engine` 与 `_launch_subprocesses` |
 | `python/sglang/srt/server_args.py` | 993 行 | `ServerArgs`（第 253 行）；字段在 `arg_groups/fields/` |
 | `python/sglang/srt/models/registry.py` | 159 行 | 模型注册表 |
-| `python/sglang/srt/mem_cache/radix_cache.py` | 1.6k 行 | `RadixCache`（第 282 行） |
+| `python/sglang/srt/mem_cache/radix_cache.py` | 839 行 | `RadixCache`（第 282 行） |
 | `rust/sglang-radix-tree/Cargo.toml` | 20 行 | Rust tree core 的定位 |
 | `sgl-router/ARCHITECTURE.md` | 文档 | 路由服务的部署与请求流 |
 
@@ -267,8 +272,8 @@ SGLang 的结构演进不像 vLLM 那样有"V0/V1"的大断代，但从目录能
 
 <details><summary>参考答案</summary>
 
-每个 TP rank 一个。TP=8 且单实例时，Scheduler 有 8 个进程，各自管自己的
-`TpModelWorker`，通过通信组同步。
+每个 `(pp_rank, tp_rank)` 一个。TP=8、PP=1 时 8 个进程；PP=2 时 16 个。每个
+Scheduler 管自己的 `TpModelWorker`，彼此通过通信组同步。
 
 </details>
 

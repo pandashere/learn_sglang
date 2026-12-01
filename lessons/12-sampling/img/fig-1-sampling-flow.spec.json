@@ -1,110 +1,29 @@
 {
   "type": "flow",
-  "title": "一次 decode 步：从 logits 到 SSE chunk",
-  "subtitle": "penalty → grammar mask → logit_bias → temperature/softmax → top-p/top-k → sample → detokenize → stream",
-  "width": 1240,
-  "stepHeight": 62,
+  "title": "一次 decode 步：从 logits 到 SSE chunk（①—⑨）",
+  "subtitle": "④ 是 watermark → custom → sanitize 的合并；⑤—⑦ 是 Sampler 内部的 softmax / 截断 / 抽样",
+  "width": 1280,
+  "stepHeight": 60,
   "actors": [
-    {
-      "id": "logits",
-      "label": "Model logits",
-      "kind": "blue"
-    },
-    {
-      "id": "penalty",
-      "label": "PenaltyTables",
-      "sub": "device",
-      "kind": "accent"
-    },
-    {
-      "id": "grammar",
-      "label": "GrammarMask",
-      "sub": "host bitmask → device"
-    },
-    {
-      "id": "bias",
-      "label": "LogitBiasStore",
-      "sub": "device"
-    },
-    {
-      "id": "sampler",
-      "label": "Sampler",
-      "sub": "softmax + filter + draw",
-      "kind": "green"
-    },
-    {
-      "id": "detok",
-      "label": "DetokenizerManager",
-      "sub": "incremental decode",
-      "kind": "purple"
-    },
-    {
-      "id": "client",
-      "label": "SSE client",
-      "sub": "BatchStrOut",
-      "kind": "blue"
-    }
+    {"id": "logits", "label": "logits"},
+    {"id": "penalty", "label": "penalty", "kind": "accent"},
+    {"id": "grammar", "label": "grammar", "kind": "purple"},
+    {"id": "bias", "label": "logit_bias"},
+    {"id": "sampler", "label": "sampler", "kind": "green"},
+    {"id": "filter", "label": "filter", "kind": "green"},
+    {"id": "draw", "label": "draw", "kind": "green"},
+    {"id": "detok", "label": "detokenize", "kind": "purple"},
+    {"id": "client", "label": "SSE", "kind": "blue"}
   ],
   "steps": [
-    {
-      "from": "logits",
-      "to": "penalty",
-      "label": "in-place 加/缩放",
-      "note": "step_penalties.apply(logits)"
-    },
-    {
-      "from": "penalty",
-      "to": "grammar",
-      "label": "masked logits",
-      "note": "grammar 只把不允许的 token 置 -inf"
-    },
-    {
-      "from": "grammar",
-      "to": "bias",
-      "label": "allowed logits",
-      "note": "bitmask 在 CPU 填好再 H2D"
-    },
-    {
-      "from": "bias",
-      "to": "sampler",
-      "label": "biased logits",
-      "note": "logit_bias 最后加，不能复活 -inf"
-    },
-    {
-      "from": "sampler",
-      "to": "sampler",
-      "label": "logits / T → softmax",
-      "note": "T=0.7 时等价于先除再 softmax"
-    },
-    {
-      "from": "sampler",
-      "to": "sampler",
-      "label": "top-p 0.9 / top-k 截断",
-      "note": "在 probs 上保留 nucleus"
-    },
-    {
-      "from": "sampler",
-      "to": "sampler",
-      "label": "multinomial 抽样",
-      "note": "返回 [bs] token ids"
-    },
-    {
-      "from": "sampler",
-      "to": "detok",
-      "label": "BatchTokenIDOut",
-      "note": "ids + logprobs，可能攒了多个 token"
-    },
-    {
-      "from": "detok",
-      "to": "detok",
-      "label": "surr/read 增量解码",
-      "note": "半个 UTF-8 字节先不提交"
-    },
-    {
-      "from": "detok",
-      "to": "client",
-      "label": "BatchStrOut → SSE",
-      "note": "output_strs + finish_reason"
-    }
+    {"from": "logits", "to": "penalty", "label": "① penalty", "note": "StepPenalties.apply"},
+    {"from": "penalty", "to": "grammar", "label": "② grammar mask", "note": "bitmask CPU→GPU"},
+    {"from": "grammar", "to": "bias", "label": "③ logit_bias", "note": "-inf + b 仍是 -inf"},
+    {"from": "bias", "to": "sampler", "label": "④ watermark / custom / sanitize", "note": "三段合并"},
+    {"from": "sampler", "to": "filter", "label": "⑤ softmax(logits/T)", "note": "T=0.7 时先除再 softmax"},
+    {"from": "filter", "to": "draw", "label": "⑥ top-p 0.9 / top-k", "note": "在 probs 上保留 nucleus"},
+    {"from": "draw", "to": "detok", "label": "⑦ BatchTokenIDOutput", "note": "ids + logprobs"},
+    {"from": "detok", "to": "detok", "label": "⑧ 增量解码", "note": "半个 UTF-8 先不提交"},
+    {"from": "detok", "to": "client", "label": "⑨ BatchStrOutput → SSE", "note": "output_strs + finish_reason"}
   ]
 }

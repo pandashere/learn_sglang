@@ -57,15 +57,15 @@
           "sub": "max_loras_per_batch"
         },
         {
+          "id": "buf",
+          "label": "A/B weight buffers",
+          "kind": "green"
+        },
+        {
           "id": "lru",
           "label": "EvictableLRU",
           "kind": "green",
           "sub": "pinned 不淘汰"
-        },
-        {
-          "id": "buf",
-          "label": "A/B weight buffers",
-          "kind": "green"
         }
       ]
     },
@@ -99,7 +99,12 @@
           "label": "BaseLayerWithLoRA",
           "kind": "purple",
           "sub": "包装 Linear"
-        },
+        }
+      ]
+    },
+    {
+      "label": "compute",
+      "nodes": [
         {
           "id": "base",
           "label": "base GEMM",
@@ -118,24 +123,10 @@
       "label": "kernel backend",
       "nodes": [
         {
-          "id": "triton",
-          "label": "triton",
-          "kind": "default"
-        },
-        {
-          "id": "v2",
-          "label": "triton_v2",
-          "kind": "default"
-        },
-        {
-          "id": "csgmv",
-          "label": "csgmv",
-          "kind": "default"
-        },
-        {
-          "id": "native",
-          "label": "torch_native",
-          "kind": "default"
+          "id": "backends",
+          "label": "LoRA kernels",
+          "kind": "default",
+          "sub": "triton / v2 / csgmv"
         }
       ]
     }
@@ -149,15 +140,12 @@
     {
       "from": "req",
       "to": "manager",
-      "label": "prepare_lora_batch"
+      "label": "prepare"
     },
     {
       "from": "manager",
-      "to": "config"
-    },
-    {
-      "from": "manager",
-      "to": "refs"
+      "to": "config",
+      "dashed": true
     },
     {
       "from": "manager",
@@ -166,13 +154,13 @@
     },
     {
       "from": "pool",
-      "to": "lru",
-      "dashed": true
+      "to": "buf",
+      "label": "A/B"
     },
     {
       "from": "pool",
-      "to": "buf",
-      "label": "A/B"
+      "to": "lru",
+      "dashed": true
     },
     {
       "from": "buf",
@@ -189,7 +177,7 @@
     },
     {
       "from": "seg",
-      "to": "sgemm",
+      "to": "wrap",
       "label": "batch_info"
     },
     {
@@ -204,26 +192,11 @@
     },
     {
       "from": "sgemm",
-      "to": "triton"
+      "to": "backends"
     },
     {
-      "from": "sgemm",
-      "to": "v2"
-    },
-    {
-      "from": "sgemm",
-      "to": "csgmv"
-    },
-    {
-      "from": "sgemm",
-      "to": "native"
-    },
-    {
-      "from": "manager",
-      "to": "samp",
-      "label": "extra_key",
-      "dashed": true,
-      "color": "green"
+      "from": "config",
+      "to": "refs"
     }
   ]
 }

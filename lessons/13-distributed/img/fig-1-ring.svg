@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="570" viewBox="0 0 980 570" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif">
+<title>4 rank ring all-reduce：chunk0 的 3 + 3 步</title>
+<rect x="0" y="0" width="980" height="570" rx="12" fill="#0e1118"/>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff7a3c"/></marker>
+<marker id="arrow-dim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#97a3b4"/></marker>
+<marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker>
+</defs>
+<text x="28" y="40" font-size="20" font-weight="650" fill="#e4e9f1">4 rank ring all-reduce：chunk0 的 3 + 3 步</text>
+<text x="28" y="64" font-size="12.5" fill="#97a3b4">reduce-scatter：chunk0 从 r0 出发累加 3 次，到 r3 时完整；all-gather：完整 chunk0 再绕环 3 步发回所有人</text>
+<line x1="28" y1="78" x2="952" y2="78" stroke="#2a3548" stroke-width="1"/>
+<line x1="92.0" y1="144" x2="92.0" y2="530" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="357.3333333333333" y1="144" x2="357.3333333333333" y2="530" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="622.6666666666666" y1="144" x2="622.6666666666666" y2="530" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="888.0" y1="144" x2="888.0" y2="530" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<rect x="40.0" y="96" width="104" height="40" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="92.0" y="116.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">rank 0</text>
+<rect x="305.3333333333333" y="96" width="104" height="40" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="357.3333333333333" y="116.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">rank 1</text>
+<rect x="570.6666666666666" y="96" width="104" height="40" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="622.6666666666666" y="116.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">rank 2</text>
+<rect x="836.0" y="96" width="104" height="40" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="888.0" y="116.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">rank 3</text>
+<line x1="100.0" y1="168" x2="349.3333333333333" y2="168" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="159.77666666666664" y="143" width="129.78000000000006" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="224.66666666666666" y="152.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">reduce-scatter 1/3</text>
+<line x1="100.0" y1="168" x2="349.3333333333333" y2="168" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="7.00s" begin="0.0s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="100.0" y="188" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">r0 把 chunk0 的部分和发给 r1</text>
+<line x1="365.3333333333333" y1="226" x2="614.6666666666666" y2="226" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="425.10999999999996" y="201" width="129.78000000000006" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="490.0" y="210.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">reduce-scatter 2/3</text>
+<line x1="365.3333333333333" y1="226" x2="614.6666666666666" y2="226" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="7.00s" begin="0.9s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="365.3333333333333" y="246" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">r1 累加后转发</text>
+<line x1="630.6666666666666" y1="284" x2="880.0" y2="284" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="690.4433333333333" y="259" width="129.78000000000006" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="755.3333333333333" y="268.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">reduce-scatter 3/3</text>
+<line x1="630.6666666666666" y1="284" x2="880.0" y2="284" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="7.00s" begin="1.8s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="630.6666666666666" y="304" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">r3 累加后 chunk0 完整</text>
+<line x1="880.0" y1="342" x2="100.0" y2="342" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="437.53" y="317" width="104.94000000000003" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="490.0" y="326.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">all-gather 1/3</text>
+<line x1="880.0" y1="342" x2="100.0" y2="342" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="7.00s" begin="2.7s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="100.0" y="362" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">完整 chunk0 绕回 r0</text>
+<line x1="100.0" y1="400" x2="349.3333333333333" y2="400" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="172.19666666666666" y="375" width="104.94000000000003" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="224.66666666666666" y="384.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">all-gather 2/3</text>
+<line x1="100.0" y1="400" x2="349.3333333333333" y2="400" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="7.00s" begin="3.6s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="100.0" y="420" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">r1 拿到完整 chunk0</text>
+<line x1="365.3333333333333" y1="458" x2="614.6666666666666" y2="458" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="437.53" y="433" width="104.94000000000003" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="490.0" y="442.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">all-gather 3/3</text>
+<line x1="365.3333333333333" y1="458" x2="614.6666666666666" y2="458" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="7.00s" begin="4.5s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="365.3333333333333" y="478" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">r2 拿到；其余 chunk 并行</text>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="7.00s" begin="0.0s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M100.0,168 L349.3333333333333,168"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="7.00s" begin="0.9s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M365.3333333333333,226 L614.6666666666666,226"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="7.00s" begin="1.8s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M630.6666666666666,284 L880.0,284"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="7.00s" begin="2.7s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M880.0,342 L100.0,342"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="7.00s" begin="3.6s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M100.0,400 L349.3333333333333,400"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="7.00s" begin="4.5s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M365.3333333333333,458 L614.6666666666666,458"/></circle>
+<text x="40" y="554" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">每一段箭头就是一次真实的跨组件调用；圆点沿箭头移动 = 数据包。（动画每 7.0s 循环一次）</text>
+</svg>

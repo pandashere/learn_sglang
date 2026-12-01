@@ -1,30 +1,128 @@
 {
   "type": "flow",
   "title": "一次请求的时间切片：每个时间戳落到哪个指标",
-  "subtitle": "TTFT 只覆盖到首 token；TPOT 用 (E2E − TTFT)/(n−1)；ITL 是相邻 token 的间隔",
+  "subtitle": "TTFT 只覆盖到首 token；TPOT = (E2E − TTFT)/(n−1)；ITL 是相邻 chunk 的间隔除以 token 数",
   "width": 1280,
   "stepHeight": 56,
   "actors": [
-    {"id": "client", "label": "Client", "kind": "blue"},
-    {"id": "tm", "label": "TokenizerManager", "sub": "APIServerReqTimeStats", "kind": "accent"},
-    {"id": "sched", "label": "Scheduler", "sub": "SchedulerReqTimeStats", "kind": "green"},
-    {"id": "worker", "label": "TP Worker", "kind": "yellow"},
-    {"id": "metrics", "label": "MetricsCollector", "kind": "purple"}
+    {
+      "id": "client",
+      "label": "Client",
+      "kind": "blue"
+    },
+    {
+      "id": "tm",
+      "label": "TokenizerManager",
+      "sub": "API stats",
+      "kind": "accent"
+    },
+    {
+      "id": "sched",
+      "label": "Scheduler",
+      "sub": "内部 stats",
+      "kind": "green"
+    },
+    {
+      "id": "worker",
+      "label": "TP Worker",
+      "kind": "yellow"
+    },
+    {
+      "id": "metrics",
+      "label": "MetricsCollector",
+      "kind": "purple"
+    }
   ],
   "steps": [
-    {"from": "client", "to": "tm", "label": "t0 arrival", "note": "created_time = t0"},
-    {"from": "tm", "to": "tm", "label": "t1 tokenize done", "note": "tokenize_finish_time"},
-    {"from": "tm", "to": "sched", "label": "t2 dispatch", "note": "api_server_dispatch_finish_time"},
-    {"from": "sched", "to": "sched", "label": "t3 wait_queue_entry", "note": "排队时长 = t4 − t3"},
-    {"from": "sched", "to": "worker", "label": "t4 forward_entry", "note": "ScheduleBatch 执行"},
-    {"from": "worker", "to": "sched", "label": "t5 prefill_finished", "note": "prefill_latency = t5 − t4"},
-    {"from": "sched", "to": "tm", "label": "t6 first token", "note": "TTFT = t6 − t0"},
-    {"from": "tm", "to": "metrics", "label": "observe_ttft()", "note": "sglang:time_to_first_token_seconds", "color": "green"},
-    {"from": "sched", "to": "worker", "label": "t7..t8 decode steps", "note": "每步 1 token"},
-    {"from": "worker", "to": "tm", "label": "t8 每个 chunk", "note": "ITL = 本 chunk 时间 − last_time", "dashed": true},
-    {"from": "tm", "to": "metrics", "label": "observe_itl()", "note": "sglang:inter_token_latency_seconds", "color": "green"},
-    {"from": "sched", "to": "tm", "label": "t9 last token / finish", "note": "finished_time = t9"},
-    {"from": "tm", "to": "metrics", "label": "observe_one_finished_request()", "note": "E2E = t9 − t0；TPOT = (t9 − t6)/(n−1)", "color": "green"},
-    {"from": "metrics", "to": "client", "label": "/metrics scrape", "note": "直方图分位数由 Prometheus 侧算", "dashed": true, "color": "blue"}
+    {
+      "from": "client",
+      "to": "tm",
+      "label": "t0 arrival",
+      "note": "created_time = t0"
+    },
+    {
+      "from": "tm",
+      "to": "tm",
+      "label": "t1 tokenize done",
+      "note": "tokenize_finish_time"
+    },
+    {
+      "from": "tm",
+      "to": "sched",
+      "label": "t2 dispatch",
+      "note": "api_server_dispatch_finish_time"
+    },
+    {
+      "from": "sched",
+      "to": "sched",
+      "label": "t3 wait_queue_entry",
+      "note": "queue = t4 − t3"
+    },
+    {
+      "from": "sched",
+      "to": "worker",
+      "label": "t4 forward_entry",
+      "note": "ScheduleBatch 执行"
+    },
+    {
+      "from": "worker",
+      "to": "sched",
+      "label": "t5 prefill_finished",
+      "note": "prefill = t5 − t4"
+    },
+    {
+      "from": "sched",
+      "to": "tm",
+      "label": "t6 first_token",
+      "note": "TTFT = t6 − t0"
+    },
+    {
+      "from": "tm",
+      "to": "metrics",
+      "label": "observe_ttft()",
+      "note": "time_to_first_token_seconds",
+      "color": "green"
+    },
+    {
+      "from": "sched",
+      "to": "worker",
+      "label": "t7 decode step 1",
+      "note": "第二个 token"
+    },
+    {
+      "from": "worker",
+      "to": "tm",
+      "label": "t8 每个 chunk",
+      "note": "ITL = (到达 − last_time) ÷ 本 chunk token 数",
+      "dashed": true
+    },
+    {
+      "from": "tm",
+      "to": "metrics",
+      "label": "observe_itl()",
+      "note": "inter_token_latency_seconds",
+      "color": "green"
+    },
+    {
+      "from": "sched",
+      "to": "tm",
+      "label": "t9 last token",
+      "note": "finished_time = t9"
+    },
+    {
+      "from": "tm",
+      "to": "metrics",
+      "label": "observe_finished()",
+      "note": "E2E = t9 − t0；TPOT = (t9 − t6)/(n−1)",
+      "color": "green"
+    },
+    {
+      "from": "metrics",
+      "to": "client",
+      "label": "/metrics scrape",
+      "note": "直方图在 Prometheus 侧算分位",
+      "dashed": true,
+      "color": "blue"
+    }
   ]
 }

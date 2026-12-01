@@ -1,7 +1,7 @@
 {
   "type": "arch",
-  "title": "HTTP 入口层：从命令行到路由",
-  "subtitle": "从命令行到路由函数：谁创建了什么，谁挂在谁上面",
+  "title": "HTTP 入口层：谁创建了什么",
+  "subtitle": "命令行 → import 时就建好的 app 与中间件栈 → 拉子进程 → uvicorn 起 serve（路由见 1.5，route class 见 1.3）",
   "width": 1220,
   "rows": [
     {
@@ -11,40 +11,44 @@
           "id": "cli",
           "label": "sglang serve",
           "kind": "accent"
-        },
-        {
-          "id": "ls",
-          "label": "launch_server.run_server",
-          "mono": true
         }
       ]
     },
     {
-      "label": "主进程 · 启动",
+      "label": "主进程 · import 时建 app",
       "nodes": [
         {
-          "id": "ports",
-          "label": "PortArgs.init_new",
-          "mono": true
+          "id": "app",
+          "label": "FastAPI app",
+          "kind": "blue"
         },
+        {
+          "id": "mw",
+          "label": "中间件栈：api-key → CORS",
+          "kind": "blue"
+        }
+      ]
+    },
+    {
+      "label": "主进程 · 启动与 serve",
+      "nodes": [
         {
           "id": "launch",
           "label": "Engine._launch_subprocesses",
           "mono": true
         },
         {
-          "id": "setup",
-          "label": "_setup_and_run_http_server",
-          "mono": true
+          "id": "serve",
+          "label": "uvicorn.Server.run（含 lifespan）"
         }
       ]
     },
     {
-      "label": "子进程",
+      "label": "子进程（主进程 spawn）",
       "nodes": [
         {
           "id": "sched",
-          "label": "Scheduler × TP",
+          "label": "Scheduler × (pp, tp)",
           "kind": "green"
         },
         {
@@ -53,105 +57,23 @@
           "kind": "yellow"
         }
       ]
-    },
-    {
-      "label": "FastAPI app · 中间件",
-      "nodes": [
-        {
-          "id": "mw",
-          "label": "api-key → CORS → ORJSONRoute",
-          "kind": "blue",
-          "mono": true
-        },
-        {
-          "id": "life",
-          "label": "lifespan",
-          "kind": "blue",
-          "mono": true
-        }
-      ]
-    },
-    {
-      "label": "路由 · native",
-      "nodes": [
-        {
-          "id": "r_gen",
-          "label": "/generate",
-          "kind": "default",
-          "mono": true
-        },
-        {
-          "id": "r_health",
-          "label": "/health",
-          "mono": true
-        },
-        {
-          "id": "r_admin",
-          "label": "/flush_cache /abort_request",
-          "mono": true
-        }
-      ]
-    },
-    {
-      "label": "路由 · OpenAI 兼容",
-      "nodes": [
-        {
-          "id": "r_chat",
-          "label": "/v1/chat/completions",
-          "kind": "purple",
-          "mono": true
-        },
-        {
-          "id": "r_comp",
-          "label": "/v1/completions",
-          "kind": "purple",
-          "mono": true
-        },
-        {
-          "id": "r_emb",
-          "label": "/v1/embeddings",
-          "kind": "purple",
-          "mono": true
-        }
-      ]
-    },
-    {
-      "label": "路由 · 其它协议",
-      "nodes": [
-        {
-          "id": "r_ollama",
-          "label": "/api/chat",
-          "mono": true
-        },
-        {
-          "id": "r_anth",
-          "label": "/v1/messages",
-          "mono": true
-        },
-        {
-          "id": "r_resp",
-          "label": "/v1/responses",
-          "mono": true
-        }
-      ]
     }
   ],
   "links": [
     {
       "from": "cli",
-      "to": "ls",
-      "label": "python 入口"
+      "to": "app",
+      "label": "import 即建 app"
     },
     {
-      "from": "ls",
-      "to": "launch",
-      "label": "server_args"
+      "from": "app",
+      "to": "serve",
+      "label": "交给 uvicorn"
     },
     {
-      "from": "ports",
-      "to": "launch",
-      "label": "ipc 名字",
-      "color": "blue"
+      "from": "launch",
+      "to": "serve",
+      "label": "然后 serve"
     },
     {
       "from": "launch",
@@ -164,29 +86,6 @@
       "to": "detok",
       "label": "spawn",
       "color": "green"
-    },
-    {
-      "from": "launch",
-      "to": "setup",
-      "label": "返回 TM"
-    },
-    {
-      "from": "setup",
-      "to": "life",
-      "label": "uvicorn"
-    },
-    {
-      "from": "mw",
-      "to": "r_chat",
-      "label": "包住所有路由",
-      "color": "blue"
-    },
-    {
-      "from": "life",
-      "to": "r_chat",
-      "label": "挂 serving 对象",
-      "color": "purple",
-      "dashed": true
     }
   ]
 }

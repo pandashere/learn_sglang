@@ -1,34 +1,34 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="566" viewBox="0 0 1100 566" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif">
-<title>EAGLE 草稿树与接受路径（topk=2，两步）</title>
-<rect x="0" y="0" width="1100" height="566" rx="12" fill="#0e1118"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="550" viewBox="0 0 640 550" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif">
+<title>EAGLE 草稿树与接受路径（topk=2，2 步，k=4）</title>
+<rect x="0" y="0" width="640" height="550" rx="12" fill="#0e1118"/>
 <defs>
 <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff7a3c"/></marker>
 <marker id="arrow-dim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#97a3b4"/></marker>
 <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker>
 </defs>
-<text x="28" y="40" font-size="20" font-weight="650" fill="#e4e9f1">EAGLE 草稿树与接受路径（topk=2，两步）</text>
-<text x="28" y="64" font-size="12.5" fill="#97a3b4">绿色边 = 被目标模型接受；橙色边 = 拒绝。接受路径之外的分支，其 KV 槽不再提交</text>
-<line x1="28" y1="78" x2="1072" y2="78" stroke="#2a3548" stroke-width="1"/>
+<text x="28" y="40" font-size="20" font-weight="650" fill="#e4e9f1">EAGLE 草稿树与接受路径（topk=2，2 步，k=4）</text>
+<text x="28" y="64" font-size="12.5" fill="#97a3b4">绿边 = 接受，橙边 = 拒绝；接受 a、b 后再出 1 个 bonus，m=3、committed L→L+3</text>
+<line x1="28" y1="78" x2="612" y2="78" stroke="#2a3548" stroke-width="1"/>
 <rect x="205.8" y="118" width="90.0" height="50" rx="9" fill="#111722" stroke="#2a3548" stroke-width="1.2"/><text x="250.8" y="143.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">已提交前缀</text>
-<text x="250.8" y="158" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">committed len = L</text>
-<path d="M250.8,168 C250.8,195.0 147.0,195.0 147.0,222" fill="none" stroke="#3fb950" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="175.9" y="186.0" width="46.0" height="16" rx="8" fill="#0e1118" stroke="#2a3548"/><text x="198.9" y="195.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">accept</text>
-<rect x="103.19999999999999" y="222" width="87.60000000000001" height="50" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="147.0" y="247.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">draft① a</text>
-<text x="147.0" y="262" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">step 1 / top-1</text>
-<path d="M147.0,272 C147.0,299.0 80.2,299.0 80.2,326" fill="none" stroke="#3fb950" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="90.6" y="290.0" width="46.0" height="16" rx="8" fill="#0e1118" stroke="#2a3548"/><text x="113.6" y="299.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">accept</text>
-<rect x="36.4" y="326" width="87.60000000000001" height="50" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="80.2" y="351.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">draft② b</text>
-<text x="80.2" y="366" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">step 2 / top-1</text>
-<path d="M80.2,376 C80.2,403.0 80.2,403.0 80.2,430" fill="none" stroke="#3fb950" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="63.2" y="394.0" width="34.0" height="16" rx="8" fill="#0e1118" stroke="#2a3548"/><text x="80.2" y="403.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">emit</text>
-<rect x="40" y="430" width="80.4" height="50" rx="9" fill="#2a1a12" stroke="#ff7a3c" stroke-width="1.2"/><text x="80.2" y="455.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#ffb86b" text-anchor="middle" dominant-baseline="central">bonus c</text>
-<text x="80.2" y="470" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">目标模型 argmax</text>
-<path d="M147.0,272 C147.0,299.0 213.8,299.0 213.8,326" fill="none" stroke="#ff7a3c" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="157.4" y="290.0" width="46.0" height="16" rx="8" fill="#0e1118" stroke="#2a3548"/><text x="180.4" y="299.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">reject</text>
-<rect x="166.4" y="326" width="94.80000000000001" height="50" rx="9" fill="#141924" stroke="#2a3548" stroke-width="1.2"/><text x="213.8" y="351.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">draft② b′</text>
-<text x="213.8" y="366" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">step 2 / top-2</text>
-<path d="M250.8,168 C250.8,195.0 354.6,195.0 354.6,222" fill="none" stroke="#ff7a3c" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="279.70000000000005" y="186.0" width="46.0" height="16" rx="8" fill="#0e1118" stroke="#2a3548"/><text x="302.70000000000005" y="195.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">reject</text>
-<rect x="307.20000000000005" y="222" width="94.80000000000001" height="50" rx="9" fill="#141924" stroke="#2a3548" stroke-width="1.2"/><text x="354.6" y="247.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">draft① a′</text>
-<text x="354.6" y="262" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">step 1 / top-2</text>
+<text x="250.8" y="158" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">committed=L</text>
+<path d="M250.8,168 C250.8,193.0 147.0,193.0 147.0,218" fill="none" stroke="#3fb950" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="175.9" y="184.0" width="46.0" height="16" rx="8" fill="#0e1118" stroke="#2a3548"/><text x="198.9" y="193.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">accept</text>
+<rect x="103.19999999999999" y="218" width="87.60000000000001" height="50" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="147.0" y="243.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">draft① a</text>
+<text x="147.0" y="258" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">kv L+1</text>
+<path d="M147.0,268 C147.0,293.0 80.2,293.0 80.2,318" fill="none" stroke="#3fb950" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="90.6" y="284.0" width="46.0" height="16" rx="8" fill="#0e1118" stroke="#2a3548"/><text x="113.6" y="293.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">accept</text>
+<rect x="36.4" y="318" width="87.60000000000001" height="50" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="80.2" y="343.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">draft② b</text>
+<text x="80.2" y="358" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">kv L+2</text>
+<path d="M80.2,368 C80.2,393.0 80.2,393.0 80.2,418" fill="none" stroke="#3fb950" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="63.2" y="384.0" width="34.0" height="16" rx="8" fill="#0e1118" stroke="#2a3548"/><text x="80.2" y="393.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">emit</text>
+<rect x="40" y="418" width="80.4" height="50" rx="9" fill="#2a1a12" stroke="#ff7a3c" stroke-width="1.2"/><text x="80.2" y="443.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#ffb86b" text-anchor="middle" dominant-baseline="central">bonus c</text>
+<text x="80.2" y="458" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">kv L+3</text>
+<path d="M147.0,268 C147.0,293.0 213.8,293.0 213.8,318" fill="none" stroke="#ff7a3c" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="157.4" y="284.0" width="46.0" height="16" rx="8" fill="#0e1118" stroke="#2a3548"/><text x="180.4" y="293.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">reject</text>
+<rect x="166.4" y="318" width="94.80000000000001" height="50" rx="9" fill="#141924" stroke="#2a3548" stroke-width="1.2"/><text x="213.8" y="343.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">draft② b′</text>
+<text x="213.8" y="358" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">未提交</text>
+<path d="M250.8,168 C250.8,193.0 354.6,193.0 354.6,218" fill="none" stroke="#ff7a3c" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="279.70000000000005" y="184.0" width="46.0" height="16" rx="8" fill="#0e1118" stroke="#2a3548"/><text x="302.70000000000005" y="193.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">reject</text>
+<rect x="307.20000000000005" y="218" width="94.80000000000001" height="50" rx="9" fill="#141924" stroke="#2a3548" stroke-width="1.2"/><text x="354.6" y="243.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">draft① a′</text>
+<text x="354.6" y="258" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">未提交</text>
 </svg>

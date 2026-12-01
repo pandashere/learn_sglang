@@ -1,84 +1,27 @@
 {
   "type": "arch",
   "title": "out_cache_loc 到显存偏移的换算链",
-  "subtitle": "以 page_size=8 为例：page id 只活在分配器里，进到池子的永远是展开后的 slot 号",
+  "subtitle": "page_size=8、H=8、D=128、bf16；page id 只活在分配器里，进池子的永远是展开后的 slot 号",
   "width": 1240,
   "rows": [
-    {
-      "label": "allocator",
-      "nodes": [
-        {
-          "id": "freelist",
-          "label": "free_pages: [3, 7, 12, …]"
-        },
-        {
-          "id": "pageid",
-          "label": "page_id=3",
-          "kind": "accent"
-        }
-      ]
-    },
-    {
-      "label": "slot address",
-      "nodes": [
-        {
-          "id": "base",
-          "label": "base = 3 × 8 = 24"
-        },
-        {
-          "id": "slots",
-          "label": "slots 24..31",
-          "kind": "accent"
-        }
-      ]
-    },
-    {
-      "label": "pool row",
-      "nodes": [
-        {
-          "id": "row",
-          "label": "k_buffer[24..31]",
-          "kind": "green"
-        },
-        {
-          "id": "pad",
-          "label": "row 0 = padding slot",
-          "kind": "ghost"
-        }
-      ]
-    },
-    {
-      "label": "byte offset",
-      "nodes": [
-        {
-          "id": "bytes",
-          "label": "slot × H × D × itemsize",
-          "kind": "green"
-        }
-      ]
-    }
+    {"label": "allocator", "nodes": [
+      {"id": "freelist", "label": "free_pages: [3, 7, 12, …]"},
+      {"id": "pageid", "label": "page_id = 3", "kind": "accent"}
+    ]},
+    {"label": "slot address", "nodes": [
+      {"id": "ocl", "label": "out_cache_loc: 24..31", "kind": "accent", "sub": "3 × 8 + arange(8)"}
+    ]},
+    {"label": "pool row", "nodes": [
+      {"id": "krow", "label": "k_buffer[24..31]", "kind": "green", "sub": "slot 直接当行号"}
+    ]},
+    {"label": "byte offset", "nodes": [
+      {"id": "bytes", "label": "24 × 8 × 128 × 2 B = 48 KiB", "kind": "green", "sub": "= slot × H × D × itemsize"}
+    ]}
   ],
   "links": [
-    {
-      "from": "pageid",
-      "to": "base",
-      "label": "× page_size"
-    },
-    {
-      "from": "base",
-      "to": "slots",
-      "label": "+ arange(8)"
-    },
-    {
-      "from": "slots",
-      "to": "row",
-      "label": "直接当行号"
-    },
-    {
-      "from": "row",
-      "to": "bytes",
-      "label": "行内连续",
-      "color": "green"
-    }
+    {"from": "freelist", "to": "pageid", "label": "alloc()"},
+    {"from": "pageid", "to": "ocl", "label": "× page_size 再展开"},
+    {"from": "ocl", "to": "krow", "label": "直接当行号", "color": "green"},
+    {"from": "krow", "to": "bytes", "label": "行内连续", "color": "green"}
   ]
 }

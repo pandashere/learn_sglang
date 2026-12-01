@@ -4,30 +4,99 @@
   "subtitle": "HTTP 与 TokenizerManager 在主进程；Scheduler 每个 TP rank 一个；Detokenizer 独立",
   "width": 1150,
   "rows": [
-    {"label": "client", "nodes": [
-      {"id": "sdk", "label": "OpenAI SDK", "kind": "blue"}
-    ]},
-    {"label": "front", "nodes": [
-      {"id": "http", "label": "HTTP server", "kind": "accent"},
-      {"id": "router", "label": "Rust router（可选）", "kind": "yellow"}
-    ]},
-    {"label": "managers", "nodes": [
-      {"id": "tm", "label": "TokenizerManager"},
-      {"id": "sched", "label": "Scheduler × TP rank", "kind": "green"},
-      {"id": "dm", "label": "DetokenizerManager"}
-    ]},
-    {"label": "compute", "nodes": [
-      {"id": "w0", "label": "TpModelWorker 0"},
-      {"id": "w1", "label": "TpModelWorker 1"}
-    ]}
+    {
+      "label": "client",
+      "nodes": [
+        {
+          "id": "sdk",
+          "label": "OpenAI SDK",
+          "kind": "blue"
+        }
+      ]
+    },
+    {
+      "label": "front",
+      "nodes": [
+        {
+          "id": "http",
+          "label": "HTTP server",
+          "kind": "accent"
+        },
+        {
+          "id": "router",
+          "label": "Rust router（可选）",
+          "kind": "yellow"
+        }
+      ]
+    },
+    {
+      "label": "managers",
+      "nodes": [
+        {
+          "id": "tm",
+          "label": "TokenizerManager"
+        },
+        {
+          "id": "sched",
+          "label": "Scheduler × TP rank",
+          "kind": "green"
+        },
+        {
+          "id": "dm",
+          "label": "DetokenizerManager"
+        }
+      ]
+    },
+    {
+      "label": "compute",
+      "nodes": [
+        {
+          "id": "w0",
+          "label": "TpModelWorker 0"
+        },
+        {
+          "id": "w1",
+          "label": "TpModelWorker 1"
+        }
+      ]
+    }
   ],
   "links": [
-    {"from": "sdk", "to": "http", "label": "HTTP"},
-    {"from": "http", "to": "tm", "label": "Engine"},
-    {"from": "tm", "to": "sched", "label": "ZMQ"},
-    {"from": "sched", "to": "w0", "label": "同进程"},
-    {"from": "sched", "to": "w1", "color": "dim"},
-    {"from": "sched", "to": "dm", "color": "dim"},
-    {"from": "router", "to": "http", "color": "yellow", "dashed": true}
+    {
+      "from": "sdk",
+      "to": "http",
+      "label": "HTTP"
+    },
+    {
+      "from": "http",
+      "to": "tm",
+      "label": "请求"
+    },
+    {
+      "from": "tm",
+      "to": "sched",
+      "label": "ZMQ"
+    },
+    {
+      "from": "sched",
+      "to": "w0",
+      "label": "同进程"
+    },
+    {
+      "from": "sched",
+      "to": "w1",
+      "color": "dim"
+    },
+    {
+      "from": "sched",
+      "to": "dm",
+      "color": "dim"
+    },
+    {
+      "from": "router",
+      "to": "http",
+      "color": "yellow",
+      "dashed": true
+    }
   ]
 }

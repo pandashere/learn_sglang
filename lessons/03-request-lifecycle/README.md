@@ -7,10 +7,9 @@ GPU forward。这一章只做一件事：把这条线按顺序走一遍，每个
 
 不读这一章会卡在哪里？三个地方。第一，后面每一章（调度、KV 池、model runner、
 采样）讲的都是这条线上的**一段**，不知道自己在哪一段，就容易把 `ScheduleBatch`
-当成"请求"来读，或者以为 HTTP 层直接调模型。第二，SGLang 把一件事拆给了三个
-进程，很多"为什么这里要 copy""为什么这里要 await"只有站在整条线上才看得懂。
-第三，调试时看到的日志分属不同进程（`http_server`、`scheduler`、
-`detokenizer`），没有这张时序图，日志顺序会对不上。
+当成"请求"来读。第二，SGLang 把一件事拆给三个进程，很多"为什么这里要 await"
+只有站在整条线上才看得懂。第三，日志分属不同进程（`http_server`、`scheduler`、
+`detokenizer`），没有时序图，顺序对不上。
 
 与其它章的分工：第 2 章讲"为什么这么拆"（三段式运行时的设计动机），本章讲
 "拆开之后一次请求具体怎么走"，第 4 章讲"HTTP 层本身怎么启动、怎么演变、
@@ -71,10 +70,11 @@ GPU forward。这一章只做一件事：把这条线按顺序走一遍，每个
 | token 输出批 | `BatchTokenIDOutput` | 调度器 → detokenizer 的增量 token id | `python/sglang/srt/managers/io_struct.py:1836` |
 | 文本输出批 | `BatchStrOutput` | detokenizer → tokenizer 的增量文本 | `python/sglang/srt/managers/io_struct.py:1946` |
 | 分词管理器 | `TokenizerManager` | 主进程里的请求入口：分词、记账、收结果、拼 SSE | `python/sglang/srt/managers/tokenizer_manager.py:628` |
-| 调度器 | `Scheduler` | 子进程，每个 TP rank 一个，负责排队、组批、执行、回传 | `python/sglang/srt/managers/scheduler.py:516` |
+| 调度器 | `Scheduler` | 子进程，每个 `(pp_rank, tp_rank)` 一个，负责排队、组批、执行、回传 | `python/sglang/srt/managers/scheduler.py:516` |
 | 反分词管理器 | `DetokenizerManager` | 子进程，把增量 token id 变成增量文本 | `python/sglang/srt/managers/detokenizer_manager.py:80` |
 | 流式间隔 | `stream_interval` | 攒够多少个未发送 token 才发一批 | `python/sglang/srt/sampling/sampling_params.py:195` |
-| 进程间通道 | ZMQ | 进程间 socket；SGLang 用 `PUSH`/`PULL` 单向管道 | `python/sglang/srt/managers/tokenizer_manager.py:860` |
+| 进程间通道 | ZMQ | 进程间 socket；SGLang 用 `PUSH`/`PULL` 单向管道，发送端不阻塞也不确认，丢了只能靠回传通道发现 | `python/sglang/srt/managers/tokenizer_manager.py:860` |
+| 服务端推送事件 | SSE（Server-Sent Events） | 一个长连接上按 `data: <json>` + 空行分帧的文本流，以 `data: [DONE]` 收尾 | `python/sglang/srt/entrypoints/http_server.py:973-993` |
 | 首 token 时延 | TTFT | 从收到请求到第一个带内容的帧 | 本章第四节 |
 | 中止 | abort | 客户端走了或超时，请求被回收但不算错误 | `python/sglang/srt/managers/io_struct.py:2557` |
 
@@ -91,8 +91,9 @@ rank 0）→ TpModelWorker（Scheduler 进程内）→ 回到 Scheduler → Deto
 
 ![图 3-1 一次 chat 请求的数据流](img/fig-1-flow.svg)
 
-图 3-1 一次 chat 请求的数据流：12 段箭头是这张图的粒度，其中 3 段跨进程；正文第三节
-按 11 步讲，两者不一一对应（图把 tokenize 与 SSE 回包各拆成了两段）。
+图 3-1 一次 chat 请求的数据流：12 段箭头是这张图的粒度，其中 3 段跨进程。与正文第三节的
+11 步对照：第 4—5 段（`tokenize`、`ZMQ PUSH → PULL`）对应正文第 3—4 步，第 11—12 段
+（`out dict`、`SSE`）对应正文第 11 步，其余一一对应。
 
 看图时注意三件事：
 
@@ -104,11 +105,12 @@ rank 0）→ TpModelWorker（Scheduler 进程内）→ 回到 Scheduler → Deto
 3. 最后两段（`out dict`、`SSE data:`）都在主进程内完成，没有 IPC。也就是说
    一个 64 token 的流式请求，跨进程的消息数由中间三段决定，不由帧数决定。
 
-为什么只让 rank 0 收请求？因为接收方只有一份 socket。`scheduler_components/request_receiver.py:141-152`
-显示只有 `pp_rank == 0 && attn_tp_rank == 0 && attn_cp_rank == 0` 的调度器从
-ZMQ 拉取，其余 rank 通过 `_broadcast_reqs_across_ranks`（同文件，`171` 起）
-从通信组拿同一份请求。这样"谁收到请求"这件事只有一个答案，避免 N 个 rank
-各自排队导致 batch 不一致。
+为什么只让一个调度器收请求？`python/sglang/srt/managers/scheduler_components/request_receiver.py:141-152`
+显示只有 `pp_rank == 0 && attn_tp_rank == 0 && attn_cp_rank == 0` 的那个调度器持有
+`PULL` socket 从 ZMQ 拉取（`attn_cp` 是上下文并行（context parallel）：把一条长序列
+切到多卡，`attn_cp_rank == 0` 是这一组里的收件人）。其余 rank 通过
+`_broadcast_reqs_across_ranks`（同文件 `183` 起）从通信组拿同一份请求，这样
+"谁收到请求"只有一个答案，避免 N 个 rank 各自排队导致 batch 不一致。
 
 ## 二、关键数据结构
 
@@ -129,7 +131,7 @@ ZMQ 拉取，其余 rank 通过 `_broadcast_reqs_across_ranks`（同文件，`17
 | `Req` | `Scheduler.handle_generate_request` | `origin_input_ids`、`output_ids`、`kv`（KV 账本）、`finished_reason`、`send_token_offset`、`extend_batch_idx` | 除 `http_worker_ipc` 外的 HTTP 侧信息；`input_text` 只留作多模态与日志 | 调度器只关心 token 与 KV，不关心 HTTP |
 | `ScheduleBatch` | `get_next_batch_to_run` | `reqs`（列表）、`req_pool_indices`、`input_ids`（GPU 张量）、`seq_lens`、`forward_mode` | 单个请求的边界（被压成 batch 维度） | 一次 forward 只认张量 |
 | `BatchTokenIDOutput` | `SchedulerOutputStreamer` | `output_ids_flat` + `output_ids_offsets`（**增量**）、`finished_reasons`、`completion_tokens` | KV、`ScheduleBatch`、logits | detokenizer 只需要新 token 与是否结束 |
-| `BatchStrOutput` | `DetokenizerManager.handle_batch_token_id_out` | `output_strs`（**增量文本**）、透传的 token id | `mm_inputs`、prompt 侧信息（prompt_tokens 走 `request_stats`） | 上层已经知道 prompt 是什么 |
+| `BatchStrOutput` | `DetokenizerManager`（`python/sglang/srt/managers/detokenizer_manager.py:428` 的 `return BatchStrOutput(...)`） | `output_strs`（**增量文本**）、透传的 token id | `mm_inputs`、prompt 侧信息（prompt_tokens 走 `request_stats`） | 上层已经知道 prompt 是什么 |
 
 两个细节值得单独记：`input_ids` 在跨进程前被转成 `array("q")`（8 字节整数），
 不是 Python `list[int]`——512 个 token 从 512 个对象变成 4 KiB 连续内存：
@@ -214,7 +216,9 @@ ZMQ 拉取，其余 rank 通过 `_broadcast_reqs_across_ranks`（同文件，`17
 
 ### 2.3 `TokenizedGenerateReqInput`：跨进程的那一份
 
-它是一个 `msgspec.Struct`（`python/sglang/srt/managers/io_struct.py:1207`），字段在
+它是 `msgspec` 的 `Struct`（`python/sglang/srt/managers/io_struct.py:1207`）——可以理解成
+"dataclass 的零拷贝版本"：跨进程时直接用 msgpack 编码字段，不需要先建 Python 对象、
+也不走 pickle 的 `__reduce__`，所以比 pickle 快，而且 C 扩展能直接按 schema 校验类型。字段在
 `python/sglang/srt/managers/tokenizer_manager.py:1923` 起逐个填。挑几个必须理解的：
 
 - `input_ids: Optional[array]`——上面说的 `array("q")`。
@@ -287,7 +291,8 @@ async def openai_v1_chat_completions(
 pydantic 模型，字段不合法在这一层就被拒（也是 400，见第 4 章）。
 
 注意 `raw_request.app.state.openai_serving_chat`——服务对象不在模块全局变量里，
-而是挂在 FastAPI app 的 `state` 上，由 `lifespan` 创建（`python/sglang/srt/entrypoints/http_server.py:344`）。
+而是挂在 FastAPI app 的 `state` 上，由 `lifespan`（`python/sglang/srt/entrypoints/http_server.py:313-314`）创建，
+赋值发生在同函数 `344` 起。
 这带来一个可测性上的后果：单元测试可以塞一个假 `state` 而不启动引擎。
 
 ### 第 2 步：服务基类做派发
@@ -369,7 +374,8 @@ pydantic 模型，字段不合法在这一层就被拒（也是 400，见第 4 �
 1. `_init_req_state`（在 `python/sglang/srt/managers/tokenizer_manager.py:1122` 被调用）为每个 rid 建一个 `ReqState`，
    里面有 `event`（`asyncio.Event`）、`out_list`、`finished`。**结果到了不直接
    yield，而是 append 到 `out_list` 并 `event.set()`**，由等待方在这一层做
-   去重与合并（`_stream_one_response`，`2543` 起）。这是单进程内多协程的解耦点。
+   去重与合并（`_stream_one_response`，`2551` 起；等待与超时检查在
+   `_wait_one_response`，`2530` 起）。这是单进程内多协程的解耦点。
 2. `obj.input_ids = None`（第 1158 行）是内存优化：分词结果已经交给调度器，
    主进程不再持有那份 prompt token，`state.prompt_released = True` 记账。
 3. 若在分词阶段就失败（例如超过上下文长度），异常在 `except BaseException`
@@ -379,7 +385,7 @@ pydantic 模型，字段不合法在这一层就被拒（也是 400，见第 4 �
 分词本体在 `_tokenize_one_request`（`python/sglang/srt/managers/tokenizer_manager.py:1307`），输入是
 `GenerateReqInput`，输出是 `TokenizedGenerateReqInput`。它也负责多模态
 processor 的调用与采样参数校验（`sampling_params.verify(...)`，
-`python/sglang/srt/managers/tokenizer_manager.py:1895`）。
+`python/sglang/srt/managers/tokenizer_manager.py:1889-1890`）。
 
 ### 第 4 步：ZMQ 投递
 
@@ -387,8 +393,8 @@ processor 的调用与采样参数校验（`sampling_params.verify(...)`，
 多模态特征换成共享内存句柄（`wrap_shm_features`）、把不可直接序列化的字段
 打包（`wrap_pickle_fields`）、然后 `_dispatch_to_scheduler`。socket 的极性在
 `init_ipc_channels`（`python/sglang/srt/managers/tokenizer_manager.py:860`）里定死：TokenzierManager 用
-`PUSH`，Scheduler rank 0 用 `PULL`，单向、无应答。**投递完就没有"回执"**，
-所以后面所有的失败都必须靠输出流或 abort 消息回报。
+`PUSH`，Scheduler rank 0 用 `PULL`，单向、无应答。可以把它想成只写不读的管道：
+写完就忘，**投递完拿不到"回执"**，所以后面所有的失败都必须靠输出流或 abort 消息回报。
 
 ### 第 5 步：Scheduler 收到并变成 `Req`
 
@@ -403,7 +409,7 @@ Scheduler 的每条循环都以接收开始，接收后逐个派发：
 ```
 
 `_request_dispatcher` 是一张 `TypeBasedDispatcher` 表，第一项就是
-`(TokenizedGenerateReqInput, self.handle_generate_request)`（`python/sglang/srt/managers/scheduler.py:2031`），
+`(TokenizedGenerateReqInput, self.handle_generate_request)`（`python/sglang/srt/managers/scheduler.py:2030`），
 `AbortReq` 也在这张表里（`python/sglang/srt/managers/scheduler.py:2039`）——两类消息走同一个 socket。
 
 `handle_generate_request`（`python/sglang/srt/managers/scheduler.py:3449`）把 tokenized 对象变成 `Req`：
@@ -430,6 +436,8 @@ Scheduler 的每条循环都以接收开始，接收后逐个派发：
 
 `get_next_batch_to_run`（`python/sglang/srt/managers/scheduler.py:4458`）从 `waiting_queue` 里取请求组成
 prefill 批（`ForwardMode.EXTEND`），或者把 `running_batch` 作为 decode 批。
+这一步先做**准入**（admission）：判断这个请求现在能不能进批——显存够不够放它的
+prompt KV、`max_running_requests` 还有没有空位；进不去的留在队列里等下一轮。
 这一步的输入是若干 `Req`，输出是一个 `ScheduleBatch`。策略（优先级、chunked
 prefill 切块、抢占）全在 [第 7 章](../07-scheduler/README.md)。
 
@@ -454,13 +462,13 @@ forward 返回 logits 后，worker 调用采样：
                 batch_result.next_token_ids = torch.zeros(
 ```
 
-`ModelRunner.sample`（`python/sglang/srt/model_executor/model_runner.py:2285`）再调
+`ModelRunner.sample`（`python/sglang/srt/model_executor/model_runner.py:2286`）再调
 `SamplingPipeline.sample`（`python/sglang/srt/sampling/sampling_pipeline.py:87`），最终进
 `Sampler.forward`（`python/sglang/srt/layers/sampler.py:142`），也就是采样参数真正生效的地方
 （第 12 章）。
 
-`is_prefill_only` 这个分支很关键：chunked prefill 的**中间块**不采样，只返回
-全 0 占位。所以一块 prefill 不产生 token，只有最后一块产生第一个 token。
+`is_prefill_only` 这个分支很关键：分块预填充（chunked prefill）的**中间块**不采样，
+只返回全 0 占位。所以一块 prefill 不产生 token，只有最后一块产生第一个 token。
 
 ### 第 8 步：结果处理与增量输出
 
@@ -575,8 +583,10 @@ Scheduler → Detokenizer 的消息数是 1 而不是 N。
 `_decode_batch_token_id_output`（同文件 `308` 起）做**增量解码**：每个 rid 有一份
 `DetokenizeState`，只解码"还没解过的那几个 id"，再把结果与上次的文本对比取增量。
 这样做是因为 BPE 的 token 边界不等于 UTF-8 字符边界——一个汉字可能由 2 个 token
-拼成，只解最后一个 token 会得到乱码。状态表容量默认 65536
-（`SGLANG_DETOKENIZER_MAX_STATES`，`python/sglang/srt/environ.py:792`），超出按最旧淘汰。
+拼成，只解最后一个 token 会得到乱码。状态表是 `OrderedDict` 子类
+`LimitedCapacityDict`：`__setitem__` 里发现 `len >= capacity` 就 `popitem(last=False)`
+淘汰最旧（`python/sglang/srt/managers/incremental_detokenize.py:261-272`）；容量默认
+65536（`SGLANG_DETOKENIZER_MAX_STATES`，`python/sglang/srt/environ.py:792`）。
 
 返回的 `BatchStrOutput`（`python/sglang/srt/managers/detokenizer_manager.py:428`）字段与入参一一对应，只是多了
 `output_strs`、少了 `mm_inputs`。
@@ -588,7 +598,7 @@ Scheduler → Detokenizer 的消息数是 1 而不是 N。
 `completion_tokens`、`cached_tokens`、可选 logprobs），把增量文本与 token id 追加到
 `ReqState`，然后 `state.event.set()` 唤醒第 3 步那个 `async for`。
 
-`_stream_one_response`（`2543`）负责把 `out_list` 里的多帧合并成一帧交给调用方：
+`_stream_one_response`（`2551`）负责把 `out_list` 里的多帧合并成一帧交给调用方：
 在 `incremental_streaming_output` 模式下会 `_coalesce_streaming_chunks`（`2448`），
 非增量模式下取最后一帧并补上累积文本。**这意味着"引擎产出多少帧"和
 "HTTP 层写出多少帧"在并发下不一定相等**——合并只发生在同一次 `event` 唤醒里
@@ -645,14 +655,14 @@ OpenAI chat 这条路径的 `[DONE]` 在另一处：`python/sglang/srt/entrypoin
 |---|---|---|
 | 调度步数 | **64** | 1 个 prefill 步（512 token 一次 forward，产出第 1 个 token）+ 63 个 decode 步（每步 1 token，产出第 2—64 个）。第 64 步后 `output_ids` 长度达到 `max_new_tokens`，`update_finish_state` 置结束 |
 | prefill 的 GPU token 数 | 512 | 一次 forward 的 `input_ids` 长度 |
-| decode 的 GPU token 数 | 64 | 63 步各 1 个 forward token + 第 64 步结束前那一次 |
+| decode 的 GPU token 数 | **63** | 63 个 decode 步，每步 forward 1 个 token |
 | `BatchTokenIDOutput` 条数 | **64** | `stream=true` 且 `stream_interval=1`：每个产生 token 的 step 发一条（`python/sglang/srt/managers/scheduler_components/output_streamer.py:602-605`） |
 | `BatchStrOutput` 条数 | 64 | detokenizer 一进一出 |
 | `/generate` 的 SSE 事件数 | **65** | 64 个 `data: {...}` + 1 个 `data: [DONE]`；最后一个 write 里两者合并，所以 write 次数是 64 |
 | `/v1/chat/completions` 的 SSE 帧数 | ≈66 + `[DONE]` | 64 个内容帧 + 1 个 role-only 首帧（`python/sglang/srt/entrypoints/openai/serving_chat.py:2660` 附近）+ 1 个 finish 帧；若带 `stream_options.include_usage` 再多 1 个 usage 帧 |
 | 跨 ZMQ 消息数 | **129** | 1（`TokenizedGenerateReqInput`）+ 64（`BatchTokenIDOutput`）+ 64（`BatchStrOutput`） |
 | 其中"大对象" | 1 次 | 只有第 1 条消息带 512 个 token（`array("q")`，4 KiB）；其余每条只带 1 个 token 的增量 |
-| 若 `stream=false` | 消息数 66，帧数 1 | 输出只在第 50 个 token（`% 50 == 0`）与结束时各发一次，共 2 条输出消息，HTTP 只回一个 JSON |
+| 若 `stream=false` | 消息数 **5**，HTTP 只回 1 个 JSON | `1(Tokenized) + 2(BatchTokenIDOutput) + 2(BatchStrOutput)`：输出只在第 50 个 token（`% 50 == 0`）与结束时各发一次 |
 
 三个可以把这张表推翻的条件，也一并记住：
 
@@ -679,11 +689,12 @@ TTFT 越高，但 TPOT 几乎不变"。
 
 ![图 3-3 客户端断连后的 abort 路径](img/fig-3-abort.svg)
 
-图 3-3 断连后的 abort 路径：HTTP 层只观察到"生成器结束"，真正的回收发生在调度器。
+图 3-3 断连后的 abort 路径：轮询连接状态是 TokenizerManager 自己做的（它持有 `request`
+对象），HTTP 层只观察到"生成器结束"，真正的回收发生在调度器。
 
 有两个独立的探测器：
 
-1. **等待期轮询**：`_stream_one_response`（`python/sglang/srt/managers/tokenizer_manager.py:2543`）用
+1. **等待期轮询**：`_stream_one_response`（`python/sglang/srt/managers/tokenizer_manager.py:2551`）用
    `asyncio.wait_for(state.event.wait(), timeout=_REQUEST_STATE_WAIT_TIMEOUT)`
    等结果，超时后如果 `await request.is_disconnected()` 为真，就
    `self.abort_request(obj.rid)` 并抛 `ValueError`（"type 1"）。
@@ -713,9 +724,10 @@ TTFT 越高，但 TPOT 几乎不变"。
 `AbortReq`（`python/sglang/srt/managers/io_struct.py:2557`）只有几个字段：`abort_all`、
 `finished_reason`、`abort_message`，以及从 `BaseReq` 继承的 `rid`。匹配语义
 在 `matches`（`python/sglang/srt/managers/io_struct.py:2570-2573`）里：`abort_all or rid.startswith(self.rid)`
-——用 `startswith` 而不是 `==`，因为批请求的 rid 是"前缀 + 序号"
-（`GenerateReqInput.rid` 的注释写着 batch 请求会把字符串展开成带前缀的 id），
-一个前缀能匹配整批。
+——用 `startswith` 而不是 `==`，因为批请求的 rid 是"前缀 + 序号"：
+`GenerateReqInput._normalize_rid` 会把一个字符串 rid 展开成 `f"{rid}_{i}"` 的逐条 rid
+（`python/sglang/srt/managers/io_struct.py:893-900`，注释写明"clients and the Rust server
+rebuild `<rid>_<i>`"），所以一个前缀能匹配整批。
 
 调度器侧的处理在 `abort_request`（`python/sglang/srt/managers/scheduler.py:6838`）：
 
@@ -782,9 +794,9 @@ dispatch、prefill finish、decode finish、response sent），跨进程比较�
 2. ZMQ 单向无应答意味着 TokenizerManager 不知道调度器的队列深度。真正的背压
    来自 `max_running_requests` 与 waiting queue 的准入（第 7 章），表现为 TTFT
    变长而不是报错。
-3. 请求状态的删除有两个责任方：正常路径在 `_handle_batch_output` 里删，异常
-   路径在 `generate_request` 的 `except BaseException`（`python/sglang/srt/managers/tokenizer_manager.py:1169`）
-   里删。漏掉任一处都会让 `rid_to_state` 泄漏，表现为长跑后内存缓慢上涨。
+3. 请求状态的删除有两个责任方：正常路径在 `_handle_batch_output` 里删，异常路径在
+   `generate_request` 的 `except BaseException`（`python/sglang/srt/managers/tokenizer_manager.py:1169`）里删。
+   漏掉任一处都会让 `rid_to_state` 泄漏，表现为长跑后内存缓慢上涨。
 
 ## 源码坐标
 
@@ -797,8 +809,7 @@ dispatch、prefill finish、decode finish、response sent），跨进程比较�
 | `python/sglang/srt/managers/tokenizer_manager.py` | 5027 行 | 分词、投递、`ReqState`、收结果拼包、abort |
 | `python/sglang/srt/managers/io_struct.py` | 3075 行 | 所有跨进程消息的 schema |
 | `python/sglang/srt/managers/scheduler.py` | 7614 行 | 两条事件循环、请求接收与派发、abort |
-| `python/sglang/srt/managers/schedule_batch.py` | 2135 行 | `ScheduleBatch` 与组批辅助 |
-| `python/sglang/srt/managers/req.py` | 1637 行 | `Req`：请求状态机与 KV 账本 |
+| `python/sglang/srt/managers/schedule_batch.py` | 2135 行 | `ScheduleBatch` 与组批辅助；`req.py`（1637 行）是 `Req` 的状态机与 KV 账本 |
 | `python/sglang/srt/managers/tp_worker.py` | 842 行 | `TpModelWorker.forward_batch_generation` |
 | `python/sglang/srt/managers/detokenizer_manager.py` | 510 行 | 增量 detokenize |
 | `python/sglang/srt/managers/scheduler_components/` | 20+ 文件 | 输出流、结果处理、请求接收等被拆出来的组件 |
@@ -820,14 +831,12 @@ dispatch、prefill finish、decode finish、response sent），跨进程比较�
 5. **"`stream=true` 只是 HTTP 层的事"**——`stream` 一路传到 `Req.stream`
    （`python/sglang/srt/managers/req.py:478`），直接决定调度器**发不发**输出（`python/sglang/srt/managers/scheduler_components/output_streamer.py:587`）。
    HTTP 层只是决定"发出去以后怎么包装"。
-6. **"断连会返回 400 或错误帧"**——不会。HTTP 层先 `is_disconnected()`，
-   为真就静默 return（`python/sglang/srt/entrypoints/http_server.py:994-1001`）。
-7. **"调度器收到请求就开始跑"**——中间还有准入与组批。`handle_generate_request`
-   只负责建 `Req` 并放进 waiting queue（`python/sglang/srt/managers/scheduler.py:4314` 附近的
-   `_add_request_to_queue`），真正开跑要等 `get_next_batch_to_run` 选中它。
-8. **"`[DONE]` 是 OpenAI 库发的"**——是服务端发的，而且有两条实现：
-   `/generate` 在 `python/sglang/srt/entrypoints/http_server.py:987-993`，`/v1/chat/completions` 在
-   `python/sglang/srt/entrypoints/openai/serving_chat.py:2883`。
+6. **"断连会返回 400 或错误帧"**——不会：HTTP 层自查 `is_disconnected()` 为真就静默 return
+   （`python/sglang/srt/entrypoints/http_server.py:994-1001`）。
+7. **"调度器收到请求就开始跑"**——中间还有准入与组批：`handle_generate_request` 只建
+   `Req` 并放进 waiting queue（`python/sglang/srt/managers/scheduler.py:4314`），开跑要等 `get_next_batch_to_run`。
+8. **"`[DONE]` 是 OpenAI 库发的"**——服务端发的，且有两条实现：`/generate` 在
+   `python/sglang/srt/entrypoints/http_server.py:987-993`，chat 在 `python/sglang/srt/entrypoints/openai/serving_chat.py:2883`。
 
 ## 自测
 
@@ -855,12 +864,12 @@ dispatch、prefill finish、decode finish、response sent），跨进程比较�
    `tokenizer_manager.generate_request`（`python/sglang/srt/managers/tokenizer_manager.py:1100`）。
 2. 前者是 pydantic/协议层的**字典**，此时还不知道 tokenizer 与 vocab；后者是
    `SamplingParams` **对象**，已 `normalize()`（展开 stop、算 `stop_str_max_len`）
-   并 `verify(token_id_vocab_size)`。校验点在 `python/sglang/srt/managers/tokenizer_manager.py:1895-1896`
+   并 `verify(token_id_vocab_size)`。校验点在 `python/sglang/srt/managers/tokenizer_manager.py:1889-1890`
    （`sampling_params.normalize(...)` / `.verify(...)`）。
-3. 因为只有一份 `scheduler_input_ipc_name` socket，绑定方必须是唯一的；其余 rank
-   通过 `_broadcast_reqs_across_ranks` 从 tp/cp 通信组接收同一份请求
-   （`scheduler_components/request_receiver.py:141-178`），保证各 rank 的
-   batch 组成一致。
+3. 因为 `scheduler_input_ipc_name` 这个 `PULL` socket 只有 `pp_rank==0 &&
+   attn_tp_rank==0 && attn_cp_rank==0` 的那个调度器绑定（`python/sglang/srt/managers/scheduler_components/request_receiver.py:141-152`），
+   其余 rank 通过 `_broadcast_reqs_across_ranks` 从 tp/cp 通信组接收同一份请求
+   （同文件 `183` 起），保证各 rank 的 batch 组成一致。
 4. 64 条：1 个 prefill 步 + 63 个 decode 步，每步都产生 token，`stream_interval=1`
    使每步都发。`stream=false` 时按 `len(output_ids) % 50 == 0` 与结束时各发一次，
    共 2 条。
@@ -887,7 +896,5 @@ dispatch、prefill finish、decode finish、response sent），跨进程比较�
   的注释：解释了为什么"结果到了不直接 yield"。
 - `python/sglang/srt/managers/scheduler_components/output_streamer.py` 的注释：`stream_interval`
   与 `finished_output` 的不变量。
-- 相关 PR 主题：incremental streaming output、`[DONE]` 与客户端断开的竞争、
-  非流式请求的 force stream interval。
-- 下一站：[第 4 章 服务与入口层](../04-openai-server/README.md) 把 HTTP 这一端拆开；
-  [第 6 章 输入处理](../06-input-processing/README.md) 从第 3 步往回看分词。
+- 相关 PR 主题：incremental streaming output、`[DONE]` 与客户端断开的竞争、非流式请求的 force stream interval。
+- 下一站：[第 4 章 服务与入口层](../04-openai-server/README.md) 把 HTTP 这一端拆开；[第 6 章 输入处理](../06-input-processing/README.md) 从第 3 步往回看分词。

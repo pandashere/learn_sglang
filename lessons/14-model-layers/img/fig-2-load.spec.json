@@ -1,30 +1,29 @@
 {
   "type": "flow",
   "title": "权重从 checkpoint 到 GPU 的一次旅程",
-  "subtitle": "safetensors → DefaultModelLoader → nn.Module（create_weights）→ 按 TP 切分 → process_weights_after_loading → GPU 常驻",
+  "subtitle": "safetensors → loader → nn.Module（create_weights）→ 按 TP 切分 → copy_ 到本 rank → process_weights_after_loading 后常驻 GPU",
   "width": 1240,
   "stepHeight": 62,
+  "legend": false,
   "actors": [
     {"id": "hf", "label": "HF checkpoint", "sub": "*.safetensors", "kind": "blue"},
     {"id": "loader", "label": "DefaultModelLoader", "kind": "accent"},
-    {"id": "qcfg", "label": "quant_config", "sub": "Fp8Config / AWQConfig", "kind": "yellow"},
+    {"id": "qcfg", "label": "quant_config", "sub": "Fp8Config", "kind": "yellow"},
     {"id": "model", "label": "nn.Module", "sub": "create_weights", "kind": "green"},
     {"id": "r0", "label": "TP rank 0", "sub": "GPU 0", "kind": "purple"},
     {"id": "r1", "label": "TP rank 1", "sub": "GPU 1", "kind": "purple"}
   ],
   "steps": [
     {"from": "hf", "to": "loader", "label": "resolve shard 列表", "note": "model.safetensors.index.json"},
-    {"from": "loader", "to": "qcfg", "label": "from_config(quantization)", "color": "yellow", "note": "\"fp8\" → Fp8Config"},
+    {"from": "loader", "to": "qcfg", "label": "from_config(\"fp8\")", "color": "yellow", "note": "读出 weight_block_size 等"},
     {"from": "qcfg", "to": "loader", "label": "quant_config", "color": "yellow"},
-    {"from": "loader", "to": "model", "label": "_initialize_model(config, quant_config)", "note": "每层 LinearBase 选 quant_method"},
-    {"from": "model", "to": "model", "label": "create_weights()", "note": "按 output_size_per_partition 分配空权重"},
+    {"from": "loader", "to": "model", "label": "_initialize_model(config, quant_config)", "note": "调模型构造函数"},
+    {"from": "loader", "to": "model", "label": "create_weights()", "color": "green", "note": "qkv 每卡 [3072, 4096] @ TP=2"},
     {"from": "hf", "to": "loader", "label": "iter shards", "note": "buffered_multi_thread_*"},
-    {"from": "loader", "to": "r0", "label": "weight_loader(param, tensor, shard_id)", "note": "narrow(output_dim, 0, shard)"},
-    {"from": "loader", "to": "r1", "label": "weight_loader(param, tensor, shard_id)", "note": "narrow(output_dim, shard, shard)"},
-    {"from": "r0", "to": "model", "label": "copy_ 到本 rank 参数", "color": "green", "dashed": true},
-    {"from": "r1", "to": "model", "label": "copy_ 到本 rank 参数", "color": "green", "dashed": true},
-    {"from": "loader", "to": "model", "label": "process_weights_after_loading()", "note": "repack / scale 重排 / 搬到 GPU"},
-    {"from": "model", "to": "r0", "label": "常驻显存，等待 forward", "color": "dim"},
-    {"from": "model", "to": "r1", "label": "常驻显存，等待 forward", "color": "dim"}
+    {"from": "loader", "to": "r0", "label": "weight_loader(param, tensor, 0)", "note": "narrow(0, 3072) → [3072, 4096]"},
+    {"from": "loader", "to": "r1", "label": "weight_loader(param, tensor, 1)", "note": "narrow(3072, 3072) → [3072, 4096]"},
+    {"from": "r0", "to": "loader", "label": "ack: copy_(shard) 完成", "color": "green", "dashed": true, "note": "写入本 rank 已分配参数"},
+    {"from": "r1", "to": "loader", "label": "ack: copy_(shard) 完成", "color": "green", "dashed": true, "note": "写入本 rank 已分配参数"},
+    {"from": "loader", "to": "model", "label": "process_weights_after_loading()", "note": "weight_scale [3]；分块时 24×32 → GPU 常驻"}
   ]
 }

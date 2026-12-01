@@ -1,0 +1,67 @@
+{
+  "type": "flow",
+  "title": "4 rank ring all-reduce：chunk0 的 3 + 3 步",
+  "subtitle": "reduce-scatter：chunk0 从 r0 出发累加 3 次，到 r3 时完整；all-gather：完整 chunk0 再绕环 3 步发回所有人",
+  "width": 980,
+  "stepHeight": 58,
+  "actors": [
+    {
+      "id": "r0",
+      "label": "rank 0",
+      "kind": "green"
+    },
+    {
+      "id": "r1",
+      "label": "rank 1",
+      "kind": "green"
+    },
+    {
+      "id": "r2",
+      "label": "rank 2",
+      "kind": "green"
+    },
+    {
+      "id": "r3",
+      "label": "rank 3",
+      "kind": "green"
+    }
+  ],
+  "steps": [
+    {
+      "from": "r0",
+      "to": "r1",
+      "label": "reduce-scatter 1/3",
+      "note": "r0 把 chunk0 的部分和发给 r1"
+    },
+    {
+      "from": "r1",
+      "to": "r2",
+      "label": "reduce-scatter 2/3",
+      "note": "r1 累加后转发"
+    },
+    {
+      "from": "r2",
+      "to": "r3",
+      "label": "reduce-scatter 3/3",
+      "note": "r3 累加后 chunk0 完整"
+    },
+    {
+      "from": "r3",
+      "to": "r0",
+      "label": "all-gather 1/3",
+      "note": "完整 chunk0 绕回 r0"
+    },
+    {
+      "from": "r0",
+      "to": "r1",
+      "label": "all-gather 2/3",
+      "note": "r1 拿到完整 chunk0"
+    },
+    {
+      "from": "r1",
+      "to": "r2",
+      "label": "all-gather 3/3",
+      "note": "r2 拿到；其余 chunk 并行"
+    }
+  ]
+}

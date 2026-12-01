@@ -1,17 +1,18 @@
 {
   "type": "arch",
-  "title": "RadixCache 在请求路径上的三个接口面",
-  "subtitle": "调度期只读树，执行后写树；树的 value 与请求 row 指向同一批 KV slot",
-  "width": 1200,
+  "title": "RadixCache 在请求路径上的接口面",
+  "subtitle": "调度期只读树，执行完写树，退出时先交树再释放；树的 value 与请求 row 指向同一批 slot",
+  "width": 1240,
   "rows": [
     {"label": "caller", "nodes": [
-      {"id": "policy", "label": "schedule_policy", "kind": "blue"},
-      {"id": "retire", "label": "request_retirer", "kind": "blue"}
+      {"id": "policy", "label": "schedule_policy", "kind": "blue", "sub": "LPM 排序时预匹配"},
+      {"id": "release", "label": "release_kv_cache", "kind": "blue", "sub": "请求退出的统一出口"}
     ]},
-    {"label": "prefix cache", "nodes": [
+    {"label": "tree verbs", "nodes": [
       {"id": "match", "label": "match_prefix", "kind": "green"},
-      {"id": "ins", "label": "insert / checkpoint", "kind": "green"},
-      {"id": "evict", "label": "evict / inc_lock_ref", "kind": "green"}
+      {"id": "ins", "label": "checkpoint", "kind": "green"},
+      {"id": "free", "label": "free_kv_row", "kind": "green"},
+      {"id": "unlock", "label": "unlock", "kind": "green"}
     ]},
     {"label": "storage", "nodes": [
       {"id": "reqpool", "label": "ReqToTokenPool"},
@@ -19,10 +20,12 @@
     ]}
   ],
   "links": [
-    {"from": "policy", "to": "match", "label": "LPM 排序"},
-    {"from": "retire", "to": "ins", "label": "checkpoint"},
-    {"from": "retire", "to": "evict", "label": "unlock"},
-    {"from": "ins", "to": "reqpool", "label": "write row", "color": "green"},
-    {"from": "evict", "to": "alloc", "label": "free_segment", "color": "accent"}
+    {"from": "policy", "to": "match", "label": "只为排序"},
+    {"from": "release", "to": "ins", "label": "最后一次插入"},
+    {"from": "release", "to": "free", "label": "[protected, owned)"},
+    {"from": "release", "to": "unlock", "label": "解锁"},
+    {"from": "ins", "to": "reqpool", "label": "重写 row", "color": "green"},
+    {"from": "match", "to": "reqpool", "label": "命中 slot", "color": "blue", "dashed": true},
+    {"from": "free", "to": "alloc", "label": "free_segment", "color": "accent"}
   ]
 }

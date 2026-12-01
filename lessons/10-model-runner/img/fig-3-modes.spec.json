@@ -1,0 +1,171 @@
+{
+  "type": "arch",
+  "title": "三种 ForwardMode：形状、字段与执行体",
+  "subtitle": "同一个 forward 入口，靠 batch 形状与字段区分；logits 行数永远是 #seq，不是 token 数",
+  "width": 1400,
+  "rows": [
+    {
+      "label": "EXTEND / prefill（含 chunk、TARGET_VERIFY、DLLM_EXTEND）",
+      "height": 58,
+      "nodes": [
+        {
+          "id": "e_in",
+          "label": "input_ids [Σ extend_seq_lens]",
+          "kind": "blue",
+          "mono": true
+        },
+        {
+          "id": "e_f",
+          "label": "extend_seq_lens / start_loc",
+          "mono": true
+        },
+        {
+          "id": "e_oc",
+          "label": "out_cache_loc [num_tokens]",
+          "kind": "yellow",
+          "mono": true
+        },
+        {
+          "id": "e_r",
+          "label": "prefill graph 或 eager",
+          "kind": "green"
+        },
+        {
+          "id": "e_out",
+          "label": "logits [#seq, vocab]",
+          "kind": "accent",
+          "mono": true
+        }
+      ]
+    },
+    {
+      "label": "DECODE（每请求只生成 1 个 token）",
+      "height": 58,
+      "nodes": [
+        {
+          "id": "d_in",
+          "label": "input_ids [bs]",
+          "kind": "blue",
+          "mono": true
+        },
+        {
+          "id": "d_f",
+          "label": "seq_lens（已 +1）",
+          "mono": true
+        },
+        {
+          "id": "d_oc",
+          "label": "out_cache_loc [bs]",
+          "kind": "yellow",
+          "mono": true
+        },
+        {
+          "id": "d_r",
+          "label": "decode graph 或 eager",
+          "kind": "green"
+        },
+        {
+          "id": "d_out",
+          "label": "logits [bs, vocab]",
+          "kind": "accent",
+          "mono": true
+        }
+      ]
+    },
+    {
+      "label": "MIXED（chunked prefill 与 decode 同批，MLU/NPU 有专用核）",
+      "height": 58,
+      "nodes": [
+        {
+          "id": "m_in",
+          "label": "input_ids [两者之和]",
+          "kind": "blue",
+          "mono": true
+        },
+        {
+          "id": "m_f",
+          "label": "两组字段都在",
+          "mono": true
+        },
+        {
+          "id": "m_oc",
+          "label": "out_cache_loc [两者之和]",
+          "kind": "yellow",
+          "mono": true
+        },
+        {
+          "id": "m_r",
+          "label": "eager（或 forward_mixed）",
+          "kind": "green"
+        },
+        {
+          "id": "m_out",
+          "label": "logits [#seq, vocab]",
+          "kind": "accent",
+          "mono": true
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": "e_in",
+      "to": "e_f",
+      "color": "dim"
+    },
+    {
+      "from": "e_f",
+      "to": "e_oc",
+      "color": "dim"
+    },
+    {
+      "from": "e_oc",
+      "to": "e_r",
+      "color": "green",
+      "label": "按 mode 选"
+    },
+    {
+      "from": "e_r",
+      "to": "e_out"
+    },
+    {
+      "from": "d_in",
+      "to": "d_f",
+      "color": "dim"
+    },
+    {
+      "from": "d_f",
+      "to": "d_oc",
+      "color": "dim"
+    },
+    {
+      "from": "d_oc",
+      "to": "d_r",
+      "color": "green",
+      "label": "按 mode 选"
+    },
+    {
+      "from": "d_r",
+      "to": "d_out"
+    },
+    {
+      "from": "m_in",
+      "to": "m_f",
+      "color": "dim"
+    },
+    {
+      "from": "m_f",
+      "to": "m_oc",
+      "color": "dim"
+    },
+    {
+      "from": "m_oc",
+      "to": "m_r",
+      "color": "green"
+    },
+    {
+      "from": "m_r",
+      "to": "m_out"
+    }
+  ]
+}

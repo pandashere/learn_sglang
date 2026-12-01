@@ -4,7 +4,7 @@
 
 ## 怎么用
 
-- 按主题查，不按拼音查。七组大致对应一条请求从进来到跑完的顺序：服务与协议 → 运行时与调度 → KV 与缓存 → 执行与算子 → 并行 → 高级特性 → 部署与可观测。
+- 按主题查，不按拼音查。八组大致对应一条请求从进来到跑完的顺序：服务与协议 → 运行时与调度 → KV 与缓存 → 执行与算子 → 并行 → 高级特性 → 部署与可观测 → 工程与 CI。
 - 每条三行：第一行给中文名、英文名和一两句解释；第二行是源码落点（相对源码根，只写文件、不写行号）；第三行是第一次系统讲它的章节。
 - 读某章前先扫该章"术语先行"表；表里没有的词回本表查。读完再用本表把新词串回全局。
 - 源码落点不写行号：行号会随基线漂移，文件路径在固定 commit 上稳定；需要行号时按 `docs/source-map.md` 的方法现场定位。同一文件被多条引用是正常的。
@@ -16,6 +16,8 @@
 - 不译：KV cache、worker、model runner、attention backend、token、logits、kernel；RadixAttention、EAGLE 这类专名同样只写英文，条目标题不硬造中文名。
 - 译：block → 块；prefill → 预填充；decode → 解码；chunked prefill → 分块预填充；continuous batching → 连续批处理；prefix caching → 前缀缓存；preemption → 抢占；admission → 准入；eviction → 淘汰；graph capture → 图捕获。
 - 缩写首现给全称，之后用缩写；`Req`、`ScheduleBatch`、`ForwardBatch` 这类类名保持代码写法，不翻译。括号里的英文是检索用的，不是第二个中文名。
+- 前缀共享是效果、前缀缓存是实现机制；"前缀复用"只在解释里出现，不作词条名。`lock_ref` 统一写"锁引用"。
+- rank 分三种：全局编号（global rank）、本地编号（local rank）、组内编号（rank_in_group）；口语的"TP rank"指 `rank_in_group`。
 
 ## 一、服务与协议
 
@@ -23,7 +25,7 @@
 `源码落点`：`python/sglang/srt/entrypoints/http_server.py`
 → [第 0 章](../lessons/00-reading-guide/README.md)
 
-**HTTP 服务进程（http server）** — 对外的 uvicorn 进程（默认一个），负责协议适配、鉴权与把请求交给 `Engine`，自己不直接调 GPU。
+**HTTP 服务进程（http server）** — 对外的 uvicorn 进程（默认一个），负责协议适配、鉴权，把请求交给 `tokenizer_manager.generate_request`；HTTP 路径不经过 `Engine`，它也不直接调 GPU。
 `源码落点`：`python/sglang/srt/entrypoints/http_server.py`
 → [第 4 章](../lessons/04-openai-server/README.md)
 
@@ -103,17 +105,21 @@
 `源码落点`：`sgl-router/src/lib.rs`
 → [第 1 章](../lessons/01-project-map/README.md)
 
-**路由桶（routing bucket）** — router 按引擎角色分成的组（如 prefill 桶、decode 桶），请求先选桶再选实例；它与第 10 章 CUDA Graph 的"分桶"不是一回事。
+**桶（bucket）** — router 把配置相同、可互相替代的引擎实例归成的一组；一个桶是一组实例而不是一台机器，P/D 分离时是 prefill 桶 + decode 桶。它与第 10 章 CUDA Graph 的"分桶"不是一回事。
 `源码落点`：`sgl-router/src/policies/buckets.rs`
 → [第 1 章](../lessons/01-project-map/README.md)
 
 ## 二、运行时与调度
 
+**三段式运行时（three-process runtime）** — HTTP/分词、调度、反分词三类角色分居不同进程；"三段"指角色而不是进程数，Scheduler 一侧每个 `(pp_rank, tp_rank)` 各有一个。
+`源码落点`：`python/sglang/srt/entrypoints/engine.py`
+→ [第 2 章](../lessons/02-architecture-highlights/README.md)
+
 **分词管理器（TokenizerManager）** — 主进程里的请求入口：渲染模板、分词、多模态预处理、维护请求状态，并通过 ZMQ 与 Scheduler 通信。
 `源码落点`：`python/sglang/srt/managers/tokenizer_manager.py`
 → [第 3 章](../lessons/03-request-lifecycle/README.md)
 
-**调度器（Scheduler）** — 每个 TP rank 一个的子进程，循环执行"取请求 → 组批 → forward → 采样 → 回传"，并管理 KV 与请求生命周期。
+**调度器（Scheduler）** — 每个 `(pp_rank, tp_rank)` 一个子进程，循环执行"取请求 → 组批 → forward → 采样 → 回传"，并管理 KV 与请求生命周期；Scheduler 数 = `(pp_rank, tp_rank)` 组合数 × DP 副本数 = TP × PP × DP。
 `源码落点`：`python/sglang/srt/managers/scheduler.py`
 → [第 7 章](../lessons/07-scheduler/README.md)
 
@@ -125,7 +131,7 @@
 `源码落点`：`python/sglang/srt/managers/tp_worker.py`
 → [第 13 章](../lessons/13-distributed/README.md)
 
-**引擎对象（Engine）** — 进程与资源的组装者：拉起 Scheduler/Detokenizer 子进程、暴露 `generate`，是 HTTP 层与运行时之间的门面。
+**引擎对象（Engine）** — 离线 API 的入口与进程启动器：`Engine.generate` 直接驱动 TokenizerManager，服务模式只用 `_launch_subprocesses` 拉起子进程，不参与 HTTP 请求路径。
 `源码落点`：`python/sglang/srt/entrypoints/engine.py`
 → [第 3 章](../lessons/03-request-lifecycle/README.md)
 
@@ -165,6 +171,10 @@
 `源码落点`：`python/sglang/srt/managers/scheduler.py`
 → [第 7 章](../lessons/07-scheduler/README.md)
 
+**预填充块（prefill chunk）** — 分块预填充切出的一段 token 区间；同一请求的多个块首尾相接，接续点是 `prefix_len`，最后一块完成后转入 decode。
+`源码落点`：`python/sglang/srt/managers/schedule_policy.py`
+→ [第 7 章](../lessons/07-scheduler/README.md)
+
 **续块请求（chunked request）** — 上一步没填完、这一步继续填的那一个请求；同一时刻至多一个。
 `源码落点`：`python/sglang/srt/managers/scheduler.py`
 → [第 7 章](../lessons/07-scheduler/README.md)
@@ -189,6 +199,10 @@
 `源码落点`：`python/sglang/srt/managers/scheduler.py`
 → [第 7 章](../lessons/07-scheduler/README.md)
 
+**两批重叠（TBO, two-batch overlap）** — 把一个调度步拆成两个 micro-batch 交替发射，让一个批的通信/attention 与另一个批的 GEMM 重叠；mask 与 CUDA Graph 要按 TBO 形状单独准备。
+`源码落点`：`python/sglang/srt/batch_overlap/two_batch_overlap.py`
+→ [第 10 章](../lessons/10-model-runner/README.md)
+
 **中继（relay）** — 把上一步在 GPU 上采到的 token 直接传给下一步 forward 的输入缓冲，不经主机往返。
 `源码落点`：`python/sglang/srt/managers/overlap_utils.py`
 → [第 7 章](../lessons/07-scheduler/README.md)
@@ -205,9 +219,13 @@
 `源码落点`：`python/sglang/srt/managers/io_struct.py`
 → [第 3 章](../lessons/03-request-lifecycle/README.md)
 
-**进程间通道（ZMQ）** — SGLang 用 ZeroMQ 的 PUSH/PULL 单向管道在 TokenizerManager、Scheduler、Detokenizer 之间传消息。
+**进程间通道（ZMQ）** — SGLang 用 ZeroMQ 的 PUSH/PULL 单向管道在 TokenizerManager、Scheduler、Detokenizer 之间传消息；PUSH 端不阻塞、不确认，失败只能靠回程通道发现。
 `源码落点`：`python/sglang/srt/managers/tokenizer_manager.py`
 → [第 3 章](../lessons/03-request-lifecycle/README.md)
+
+**进程间通信（IPC）** — 上述角色之间传对象的方式：默认 `SGLANG_USE_PICKLE_IPC=True`，走 `send_pyobj`（pickle）；显式关掉才走 msgpack，此时非 msgspec 字段包成 `PickleWrapper`。
+`源码落点`：`python/sglang/srt/managers/io_struct.py`
+→ [第 6 章](../lessons/06-input-processing/README.md)
 
 **调度策略（schedule policy）** — 决定等待队列排序与准入顺序的策略，默认 `fcfs`，cache-aware 一侧有 `lpm`、`dfs-weight` 等取值。
 `源码落点`：`python/sglang/srt/managers/schedule_policy.py`
@@ -259,7 +277,7 @@
 `源码落点`：`python/sglang/srt/mem_cache/evict_policy.py`
 → [第 8 章](../lessons/08-radix-cache/README.md)
 
-**引用锁（lock_ref）** — 节点被运行中的请求引用时递增的计数；大于 0 的节点及其祖先不能被淘汰。
+**锁引用（lock_ref）** — 节点被运行中的请求引用时递增的计数；大于 0 的节点及其祖先不能被淘汰，淘汰只看 `lock_ref == 0` 的叶子。
 `源码落点`：`python/sglang/srt/mem_cache/radix_cache.py`
 → [第 8 章](../lessons/08-radix-cache/README.md)
 
@@ -267,7 +285,11 @@
 `源码落点`：`python/sglang/srt/mem_cache/radix_cache.py`
 → [第 8 章](../lessons/08-radix-cache/README.md)
 
-**前缀缓存（prefix caching）** — 把算过的前缀 KV 留给后续请求复用的总称；收益由树的匹配率与淘汰策略共同决定。
+**前缀共享（prefix sharing）** — 多个请求的相同 token 前缀在树里指向同一段 KV，物理上只存一份；"前缀复用"只是对共享结果的描述，不是另一个机制。
+`源码落点`：`python/sglang/srt/mem_cache/radix_cache.py`
+→ [第 8 章](../lessons/08-radix-cache/README.md)
+
+**前缀缓存（prefix caching）** — 实现前缀共享的机制：把算过的前缀 KV 留在树里供后来的请求命中；收益由匹配率与淘汰策略决定。
 `源码落点`：`python/sglang/srt/mem_cache/base_prefix_cache.py`
 → [第 8 章](../lessons/08-radix-cache/README.md)
 
@@ -279,12 +301,20 @@
 `源码落点`：`python/sglang/srt/mem_cache/radix_cache.py`
 → [第 8 章](../lessons/08-radix-cache/README.md)
 
-**页（page）** — KV 分配与树粒度的对齐单位，含 `page_size` 个连续 token 槽位；树的分叉点只能落在页边界。
+**页（page）** — KV 分配与树粒度的对齐单位，含 `page_size` 个连续 token 槽位；CP/DCP 下分配器实际页宽是 `logical_page_size = page_size × cp_size`，树的分叉点只能落在页边界。
 `源码落点`：`python/sglang/srt/mem_cache/allocator/paged.py`
+→ [第 9 章](../lessons/09-kv-memory-pool/README.md)
+
+**KV 槽位（slot）** — KV 池里"一行"的编号，`out_cache_loc` 的元素；页大小为 1 时它就是分配单位，页变大后一页含多个连续 slot。
+`源码落点`：`python/sglang/srt/mem_cache/memory_pool.py`
 → [第 9 章](../lessons/09-kv-memory-pool/README.md)
 
 **输出槽位（out_cache_loc）** — 这一步 forward 要写入的 KV 槽位编号张量，长度等于本步 token 数；attention 后端按它写 K/V。
 `源码落点`：`python/sglang/srt/managers/schedule_batch.py`
+→ [第 9 章](../lessons/09-kv-memory-pool/README.md)
+
+**请求行（request row）** — `ReqToTokenPool` 的一行，属于一个请求；行里按位置记录该请求用了哪些 KV slot，行数（还要与 `pp_max_micro_batch_size` 取小）决定 `max_running_requests`。
+`源码落点`：`python/sglang/srt/mem_cache/memory_pool.py`
 → [第 9 章](../lessons/09-kv-memory-pool/README.md)
 
 **请求 token 表（ReqToTokenPool）** — 每行一个请求，记录该请求每个位置对应哪个 KV 槽位；attention 据它建分页表。
@@ -315,9 +345,13 @@
 `源码落点`：`python/sglang/srt/mem_cache/memory_pool.py`
 → [第 9 章](../lessons/09-kv-memory-pool/README.md)
 
-**分层缓存（HiCache）** — 把 KV 按 GPU(L1)/主机内存(L2)/磁盘或远端(L3) 三级放置的缓存；索引仍由 RadixCache 管，冷页下沉、命中时 load back。
+**分层缓存（HiCache）** — 把 KV 按 GPU(L1)/主机内存(L2)/磁盘或远端(L3) 三级放置；L2 是本实例私有的 host DRAM，不跨实例共享，L3 是否共享取决于后端，索引仍由 RadixCache 管。
 `源码落点`：`python/sglang/srt/managers/cache_controller.py`
 → [第 18 章](../lessons/18-disaggregation-hicache/README.md)
+
+**KV 校验（KV canary）** — 在真实 forward 旁跑一组探针请求/kernel，校验 KV 写入与读取是否一致；偏差即上报，用来抓不会崩但会算错的静默 KV 损坏。
+`源码落点`：`python/sglang/srt/kv_canary/runner/canary_manager.py`
+→ [第 1 章](../lessons/01-project-map/README.md)（仅点名，未展开）
 
 **滑动窗口注意力（SWA, sliding window attention）** — 使用 SWA 的层只看最近 W 个 token；对应的 KV 池与 radix 树都要按窗口截断。
 `源码落点`：`python/sglang/srt/mem_cache/swa_memory_pool.py`
@@ -329,7 +363,7 @@
 
 ## 四、执行与算子
 
-**模型执行器（ModelRunner）** — 持有模型、KV 池与 attention 后端，负责组装一次 forward 的输入并返回 logits 与元数据，采样由上层完成；每个 TP rank 一个。
+**模型执行器（ModelRunner）** — 持有模型、KV 池与 attention 后端，负责组装一次 forward 的输入并返回 logits 与元数据，采样由上层完成；每个 `(pp_rank, tp_rank)` 的 worker 各一个。
 `源码落点`：`python/sglang/srt/model_executor/model_runner.py`
 → [第 10 章](../lessons/10-model-runner/README.md)
 
@@ -339,6 +373,10 @@
 
 **前向模式（ForwardMode）** — 这次 forward 属于哪类：EXTEND/DECODE/MIXED/TARGET_VERIFY/DRAFT_EXTEND_V2/PREBUILT 等，模型与后端据此分支。
 `源码落点`：`python/sglang/srt/model_executor/forward_mode.py`
+→ [第 10 章](../lessons/10-model-runner/README.md)
+
+**eager 执行（eager mode）** — 不走 CUDA Graph、逐 kernel 发射的常规执行路径；图没命中或形状不支持时回退到它，launch 开销回到常态。
+`源码落点`：`python/sglang/srt/model_executor/runner/eager_runner.py`
 → [第 10 章](../lessons/10-model-runner/README.md)
 
 **CUDA Graph** — 把一段固定的 GPU kernel 序列录成图、之后一次 replay 提交，省掉逐 kernel 的 launch 开销。
@@ -439,7 +477,11 @@
 `源码落点`：`python/sglang/srt/distributed/parallel_state.py`
 → [第 13 章](../lessons/13-distributed/README.md)
 
-**全局编号（world rank）** — 进程在整个 torch.distributed world 里的编号。
+**上下文并行（CP/DCP）** — 把序列（或 KV 的上下文维）切到多卡，各算一段再做 attention 合并；DCP 是 decode 阶段的上下文并行，分配器页宽要按 `cp_size` 放大。
+`源码落点`：`python/sglang/srt/distributed/parallel_state.py`
+→ [第 13 章](../lessons/13-distributed/README.md)
+
+**全局编号（global rank）** — 进程在整个 torch.distributed world 里的编号（`GroupCoordinator.rank`）；在同一模型副本内可由 `tp_size * pp_rank + tp_rank` 算出。
 `源码落点`：`python/sglang/srt/distributed/parallel_state.py`
 → [第 13 章](../lessons/13-distributed/README.md)
 
@@ -447,7 +489,7 @@
 `源码落点`：`python/sglang/srt/distributed/parallel_state.py`
 → [第 13 章](../lessons/13-distributed/README.md)
 
-**组内编号（rank in group）** — 进程在某个通信子组里的编号；TP、PP、DP 各有自己的组。
+**组内编号（rank_in_group）** — 进程在某个通信子组里的编号；TP 组里的那个就是 `tp_rank`，口语常说的"TP rank"指它。
 `源码落点`：`python/sglang/srt/distributed/parallel_state.py`
 → [第 13 章](../lessons/13-distributed/README.md)
 
@@ -461,6 +503,10 @@
 
 **全归约（all-reduce）** — 所有 rank 求和并把结果广播回所有 rank；TP 的 row-parallel 层结尾必用。
 `源码落点`：`python/sglang/srt/distributed/communication_op.py`
+→ [第 13 章](../lessons/13-distributed/README.md)
+
+**环状全归约（ring all-reduce）** — 把每 rank 数据切 N 块，先 reduce-scatter 再 all-gather，每 rank 收发约 `2(N-1)/N × payload`；NCCL 会按张量大小在 ring 与 tree 之间选择。
+`源码落点`：`python/sglang/srt/distributed/device_communicators/ring_simple_all_reduce.py`
 → [第 13 章](../lessons/13-distributed/README.md)
 
 **全收集（all-gather）** — 收集所有 rank 的分片并拼成完整张量；列并行输出拼接时用。
@@ -509,11 +555,11 @@
 `源码落点`：`python/sglang/srt/speculative/spec_utils.py`
 → [第 15 章](../lessons/15-speculative/README.md)
 
-**接受长度（accept length）** — 一次投机步里被接受的 token 总数（含 bonus token），是投机收益的核心指标。
+**接受长度（accept_lens）** — 一次投机步里每个请求被接受的总 token 数；`accept_lens = num_correct_drafts + 1`，那个 +1 是 bonus，所以"接受 m 个"永远含 1 个 bonus，不是 m+1。
 `源码落点`：`python/sglang/srt/speculative/spec_utils.py`
 → [第 15 章](../lessons/15-speculative/README.md)
 
-**奖励 token（bonus token）** — 最后一个被接受位置之后目标模型额外采的一个 token；它不需要草稿，直接进入输出。
+**奖励 token（bonus token）** — 最后一个被接受位置之后由目标分布本身多采的一个 token（argmax 或按 p 采样）；它不来自草稿，只贡献账本里的 +1，不引入偏差。
 `源码落点`：`python/sglang/srt/speculative/eagle_worker_common.py`
 → [第 15 章](../lessons/15-speculative/README.md)
 
@@ -529,6 +575,10 @@
 `源码落点`：`python/sglang/srt/constrained/base_grammar_backend.py`
 → [第 16 章](../lessons/16-constrained-decoding/README.md)
 
+**xgrammar** — 默认文法后端：把 JSON schema/正则/EBNF 编译成 token 级 bitmask（1 = 允许）；编译是异步的，结果以 `Future` 交给 `GrammarManager` 轮询。
+`源码落点`：`python/sglang/srt/constrained/xgrammar_backend.py`
+→ [第 16 章](../lessons/16-constrained-decoding/README.md)
+
 **llguidance** — 一个文法后端（Rust 实现），把 schema/正则编译成 token 级掩码，擅长 JSON schema。
 `源码落点`：`python/sglang/srt/constrained/llguidance_backend.py`
 → [第 16 章](../lessons/16-constrained-decoding/README.md)
@@ -541,8 +591,12 @@
 `源码落点`：`python/sglang/srt/constrained/base_grammar_backend.py`
 → [第 16 章](../lessons/16-constrained-decoding/README.md)
 
-**词表掩码（vocab mask）** — 形状 `[batch, vocab]` 的布尔或位掩码，把文法不允许的 token 的 logit 置为 `-inf`。
+**词表掩码（vocab mask）** — 形状 `[batch, vocab]` 的允许/禁止表，把文法不允许的 token 的 logit 置为 `-inf`；极性随后端不同：xgrammar/llguidance 的 1 表示允许，outlines 的 True 表示禁止，应用时必须调各自的 apply。
 `源码落点`：`python/sglang/srt/sampling/grammar_mask.py`
+→ [第 16 章](../lessons/16-constrained-decoding/README.md)
+
+**扣留（holdback）** — 流式输出时把可能是停止标记或标签前缀的尾巴留在缓冲区，等下一 chunk 再判定；避免把半个 `<think>` 或半个 JSON 发出去。
+`源码落点`：`python/sglang/srt/parser/reasoning_parser.py`
 → [第 16 章](../lessons/16-constrained-decoding/README.md)
 
 **低秩适配（LoRA）** — 冻结基座权重、给部分层加 A·B 低秩增量的微调方式；serving 时按请求切换适配器。
@@ -577,10 +631,22 @@
 `源码落点`：`python/sglang/srt/mem_cache/embedding_cache_controller.py`
 → [第 17 章](../lessons/17-multimodal-lora/README.md)
 
+**编码-预填充-解码分离（EPD, encoder-prefill-decode）** — 把多模态 encoder 也拆成独立服务，image/video 的 embedding 经网络送给 prefill；它是与 P/D 分离正交的另一段拆分。
+`源码落点`：`python/sglang/srt/disaggregation/encoder/runtime.py`
+→ [第 17 章](../lessons/17-multimodal-lora/README.md)
+
 ## 七、部署与可观测
 
 **P/D 分离（prefill-decode disaggregation）** — 把 prefill 与 decode 放到不同实例：prefill 实例算完 KV 后传给 decode 实例，两者可独立扩缩容。
 `源码落点`：`python/sglang/srt/disaggregation/mode.py`
+→ [第 18 章](../lessons/18-disaggregation-hicache/README.md)
+
+**引导（bootstrap）** — decode 通过与 prefill 共享的注册表/会合点找到对端的传输端点，再建立 KV 传输；失败会计入 bootstrap 失败指标。
+`源码落点`：`python/sglang/srt/disaggregation/common/bootstrap.py`
+→ [第 18 章](../lessons/18-disaggregation-hicache/README.md)
+
+**房间（bootstrap room）** — 一次请求的会合标识，一个 room 只服务一个请求；复用会让迟到的端点或写操作落到错误的请求上。
+`源码落点`：`python/sglang/srt/disaggregation/common/bootstrap.py`
 → [第 18 章](../lessons/18-disaggregation-hicache/README.md)
 
 **预填充实例（prefill instance）** — 只跑 prefill、产出 KV 并把 KV 交给 decode 侧的引擎角色。
@@ -599,29 +665,25 @@
 `源码落点`：`python/sglang/srt/connector/base_connector.py`
 → [第 18 章](../lessons/18-disaggregation-hicache/README.md)
 
-**分层 KV 存储（tiered KV cache）** — KV 按显存 → 主机内存 → 磁盘/远端分层放置，命中低层时再搬回显存。
-`源码落点`：`python/sglang/srt/mem_cache/memory_pool_host.py`
-→ [第 18 章](../lessons/18-disaggregation-hicache/README.md)
-
 **KV 事件（KV events）** — 树插入或淘汰时发布的块级事件，router 或外部缓存据此跟踪哪个引擎持有哪些前缀。
 `源码落点`：`python/sglang/srt/disaggregation/kv_events.py`
 → [第 8 章](../lessons/08-radix-cache/README.md)
 
-**首 token 时延（TTFT）** — 从收到请求到第一个带内容 token 的时间，包含排队、prefill 与首帧 detokenize；第 19 章写作"首 token 延迟"，本表统一用"时延"。
+**首 token 时延（TTFT）** — 从请求到达服务端到客户端收到第一个带内容的输出 token：排队 + prefill forward + 首 token 采样/反分词 + IPC 回传；TPOT 从首 token 之后起算，ITL 是逐 chunk 间隔；PD 下由 decode 侧统计，prefill 角色不报。
 `源码落点`：`python/sglang/srt/observability/req_time_stats.py`
-→ [第 3 章](../lessons/03-request-lifecycle/README.md)
+→ [第 19 章](../lessons/19-observability/README.md)
 
-**每输出 token 时延（TPOT）** — 首 token 之后平均每个输出 token 的耗时，近似一次 decode step；第 19 章写作"每输出 token 时间"，本表统一用"时延"。
+**每输出 token 时延（TPOT）** — 首 token 之后到请求结束的平均每 token 耗时，公式 `(finished_time - first_token_time) / (completion_tokens - 1)`；分母是 n−1，只有 1 个输出 token 时为 `None`。
 `源码落点`：`python/sglang/srt/observability/req_time_stats.py`
-→ [第 3 章](../lessons/03-request-lifecycle/README.md)
+→ [第 19 章](../lessons/19-observability/README.md)
 
-**token 间隔（ITL）** — 相邻两个输出 chunk 到达客户端的时间差，再除以本 chunk 的新 token 数；投机解码一次吐多个 token 时必须除。
+**token 间隔（ITL）** — 相邻两个输出 chunk 到达客户端的时间差，再除以本 chunk 的新 token 数；投机解码一次吐多个 token 时必须除，与"整段平均"的 TPOT 口径不同。
 `源码落点`：`python/sglang/srt/observability/metrics_collector.py`
 → [第 19 章](../lessons/19-observability/README.md)
 
-**缓存命中率（cache hit rate）** — 请求前缀中被 radix 树命中的 token 占比，直接影响 TTFT 与 prefill 算力消耗。
-`源码落点`：`python/sglang/srt/observability/metrics_collector.py`
-→ [第 8 章](../lessons/08-radix-cache/README.md)
+**缓存命中率（cache hit rate）** — 每次 prefill 报告里"命中前缀 token / 总输入 token"的比值（用去重后的 effective token 数）；gauge 是 per-report，窗口内另有平滑值，decode tick 不更新它。
+`源码落点`：`python/sglang/srt/managers/scheduler_components/metrics_reporter.py`
+→ [第 19 章](../lessons/19-observability/README.md)
 
 **基准测试（benchmark）** — 固定数据集与并发下测吞吐和时延的脚本；`python/sglang/benchmark/` 提供 serving/offline/one-batch 三类。
 `源码落点`：`python/sglang/benchmark/serving.py`
@@ -630,6 +692,32 @@
 **性能剖析（profiler）** — 采集 kernel 级耗时、显存与 CPU 栈的工具链，用来定位瓶颈在 launch、带宽还是调度。
 `源码落点`：`python/sglang/srt/observability/profile_utils.py`
 → [第 19 章](../lessons/19-observability/README.md)（只点名，细节留官方文档）
+
+## 八、工程与 CI
+
+**注册（registration）** — 在测试文件模块级调用 `register_*_ci(est_time=..., stage=..., runner_config=...)`，声明这个文件的成本、属于哪个 stage/suite；目录不表达成本，注册调用才表达。
+`源码落点`：`python/sglang/test/ci/ci_register.py`
+→ [第 20 章](../lessons/20-engineering/README.md)
+
+**套件（suite）** — 一组测试的调度单位，如 `base-b-test-1-gpu-small`；由 `CIRegistry.effective_suite` 从 stage 与 runner_config 推导。
+`源码落点`：`python/sglang/test/ci/ci_register.py`
+→ [第 20 章](../lessons/20-engineering/README.md)
+
+**阶段（stage）** — CI 的三段门：A 预检、B 基础、C 进阶；`stage="base-b"` 决定测试进入哪一段门禁。
+`源码落点`：`python/sglang/test/ci/ci_register.py`
+→ [第 20 章](../lessons/20-engineering/README.md)
+
+**分片（shard）** — 把一个 suite 按 `est_time` 做 LPT 切成 N 份并行跑；由 `run_suite.py --auto-partition-size` 控制。
+`源码落点`：`test/run_suite.py`
+→ [第 20 章](../lessons/20-engineering/README.md)
+
+**预估时间（est_time）** — 单个测试文件的预计秒数，用于切分与超时；必须在注册调用里写成字面量，否则 AST 收集拿不到数值。
+`源码落点`：`python/sglang/test/ci/ci_register.py`
+→ [第 20 章](../lessons/20-engineering/README.md)
+
+**门禁（gate）** — PR 必须带 `run-ci` 标签且 commit 被批准才触发 CI；tier 配置决定哪条 workflow 被拉起来。
+`源码落点`：`scripts/ci/opt_in_ci_tiers.json`
+→ [第 20 章](../lessons/20-engineering/README.md)
 
 ## 符号与缩写
 
@@ -646,5 +734,10 @@
 | P/D | prefill / decode，预填充与解码（分离式部署） |
 | EPLB | expert parallel load balance，专家并行负载均衡 |
 | JIT / AOT | 即时编译 / 预编译 |
-| ZMQ / FSM | ZeroMQ 进程间消息库 / 有限状态机（文法后端用） |
+| IPC | inter-process communication，进程间通信（默认 pickle） |
+| TBO | two-batch overlap，两批重叠 |
+| EPD | encoder-prefill-decode，编码-预填充-解码分离 |
+| CI / LPT / P99 | 持续集成 / 最长处理时间优先 / 99 分位 |
+| ZMQ | ZeroMQ，进程间消息库 |
+| FSM | finite state machine，有限状态机（文法后端用） |
 | LoRA | low-rank adaptation，低秩适配 |

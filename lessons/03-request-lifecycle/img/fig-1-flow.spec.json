@@ -1,30 +1,124 @@
 {
   "type": "flow",
   "title": "一次 chat 请求的数据流",
-  "subtitle": "POST /v1/chat/completions → 协议层 → TokenizerManager → Scheduler → Worker → Detokenizer → SSE",
+  "subtitle": "橙=请求下行 · 绿=采样回程 · 蓝=响应帧；圆点沿箭头移动 = 数据包",
   "width": 1340,
   "stepHeight": 62,
   "actors": [
-    {"id": "client", "label": "Client", "kind": "blue"},
-    {"id": "http", "label": "http_server", "sub": "uvicorn 主进程"},
-    {"id": "oai", "label": "OpenAI 协议层", "kind": "purple"},
-    {"id": "tm", "label": "TokenizerManager", "sub": "主进程"},
-    {"id": "sched", "label": "Scheduler", "kind": "green", "sub": "子进程 · rank0"},
-    {"id": "worker", "label": "TpModelWorker", "sub": "同进程"},
-    {"id": "detok", "label": "Detokenizer", "kind": "yellow", "sub": "子进程"}
+    {
+      "id": "client",
+      "label": "Client",
+      "kind": "blue"
+    },
+    {
+      "id": "http",
+      "label": "http_server",
+      "sub": "uvicorn 主进程"
+    },
+    {
+      "id": "oai",
+      "label": "OpenAI 协议层",
+      "kind": "purple"
+    },
+    {
+      "id": "tm",
+      "label": "TokenizerManager",
+      "sub": "主进程"
+    },
+    {
+      "id": "sched",
+      "label": "Scheduler",
+      "kind": "green",
+      "sub": "子进程 · rank0"
+    },
+    {
+      "id": "worker",
+      "label": "TpModelWorker",
+      "sub": "同进程"
+    },
+    {
+      "id": "detok",
+      "label": "Detokenizer",
+      "kind": "yellow",
+      "sub": "子进程"
+    }
   ],
   "steps": [
-    {"from": "client", "to": "http", "label": "POST /v1/chat", "note": "application/json"},
-    {"from": "http", "to": "oai", "label": "ChatCompletionRequest", "note": "pydantic 校验"},
-    {"from": "oai", "to": "tm", "label": "GenerateReqInput", "note": "handle_request"},
-    {"from": "tm", "to": "tm", "label": "tokenize", "note": "text → input_ids"},
-    {"from": "tm", "to": "sched", "label": "TokenizedReqInput", "note": "ZMQ PUSH → PULL"},
-    {"from": "sched", "to": "sched", "label": "Req → ScheduleBatch", "note": "admission"},
-    {"from": "sched", "to": "worker", "label": "forward_batch_generation", "note": "同进程函数调用"},
-    {"from": "worker", "to": "sched", "label": "next_token_ids", "color": "green", "note": "Sampler.forward"},
-    {"from": "sched", "to": "detok", "label": "BatchTokenIDOutput", "note": "ZMQ · 每 step 一次"},
-    {"from": "detok", "to": "tm", "label": "BatchStrOutput", "note": "ZMQ · 增量文本"},
-    {"from": "tm", "to": "http", "label": "out dict", "color": "blue", "note": "async generator"},
-    {"from": "http", "to": "client", "label": "SSE data: {...}", "color": "blue", "dashed": true, "note": "text/event-stream"}
+    {
+      "from": "client",
+      "to": "http",
+      "label": "POST /v1/chat",
+      "note": "application/json"
+    },
+    {
+      "from": "http",
+      "to": "oai",
+      "label": "ChatCompletionRequest",
+      "note": "pydantic 校验"
+    },
+    {
+      "from": "oai",
+      "to": "tm",
+      "label": "GenerateReqInput",
+      "note": "handle_request"
+    },
+    {
+      "from": "tm",
+      "to": "tm",
+      "label": "tokenize",
+      "note": "text → input_ids"
+    },
+    {
+      "from": "tm",
+      "to": "sched",
+      "label": "TokenizedGenerateReqInput",
+      "note": "ZMQ PUSH → PULL"
+    },
+    {
+      "from": "sched",
+      "to": "sched",
+      "label": "Req → ScheduleBatch",
+      "note": "admission"
+    },
+    {
+      "from": "sched",
+      "to": "worker",
+      "label": "forward_batch_generation",
+      "note": "同进程函数调用"
+    },
+    {
+      "from": "worker",
+      "to": "sched",
+      "label": "next_token_ids",
+      "color": "green",
+      "note": "Sampler.forward"
+    },
+    {
+      "from": "sched",
+      "to": "detok",
+      "label": "BatchTokenIDOutput",
+      "note": "ZMQ · 每 step 一次"
+    },
+    {
+      "from": "detok",
+      "to": "tm",
+      "label": "BatchStrOutput",
+      "note": "ZMQ · 增量文本"
+    },
+    {
+      "from": "tm",
+      "to": "http",
+      "label": "out dict",
+      "color": "blue",
+      "note": "async generator"
+    },
+    {
+      "from": "http",
+      "to": "client",
+      "label": "SSE data: {...}",
+      "color": "blue",
+      "dashed": true,
+      "note": "text/event-stream"
+    }
   ]
 }

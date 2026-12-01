@@ -4,53 +4,176 @@
   "subtitle": "schema/regex 在请求进入时编译成 FSM；mask 每步进采样；解析在 detokenize 之后",
   "width": 1180,
   "rows": [
-    {"label": "request", "nodes": [
-      {"id": "schema", "label": "json_schema", "kind": "blue"},
-      {"id": "regex", "label": "regex / ebnf", "kind": "blue"},
-      {"id": "tools", "label": "tools → structural_tag", "kind": "blue"},
-      {"id": "tag", "label": "structural_tag", "kind": "blue"}
-    ]},
-    {"label": "compile (host)", "nodes": [
-      {"id": "gm", "label": "GrammarManager", "kind": "accent", "sub": "grammar_queue"},
-      {"id": "base", "label": "BaseGrammarBackend", "kind": "accent", "sub": "ThreadPool + LRU"},
-      {"id": "reason", "label": "ReasonerGrammarBackend", "kind": "purple", "sub": "thinking + answer"}
-    ]},
-    {"label": "backend", "nodes": [
-      {"id": "xg", "label": "xgrammar", "kind": "green", "sub": "默认后端"},
-      {"id": "llg", "label": "llguidance", "kind": "green"},
-      {"id": "outl", "label": "outlines", "kind": "green"}
-    ]},
-    {"label": "per step (GPU)", "nodes": [
-      {"id": "mask", "label": "grammar_mask", "kind": "yellow", "sub": "fill_vocab_mask"},
-      {"id": "samp", "label": "Sampler", "kind": "yellow", "sub": "-inf → softmax → 采样"},
-      {"id": "fsm", "label": "accept_token", "kind": "yellow", "sub": "FSM 推进"}
-    ]},
-    {"label": "parse (after detokenize)", "nodes": [
-      {"id": "detok", "label": "Detokenizer", "kind": "default"},
-      {"id": "rp", "label": "ReasoningParser", "kind": "purple"},
-      {"id": "fc", "label": "FunctionCallParser", "kind": "purple"},
-      {"id": "sse", "label": "SSE chunk", "kind": "default"}
-    ]}
+    {
+      "label": "request",
+      "nodes": [
+        {
+          "id": "schema",
+          "label": "json_schema",
+          "kind": "blue"
+        },
+        {
+          "id": "regex",
+          "label": "regex / EBNF",
+          "kind": "blue"
+        },
+        {
+          "id": "tag",
+          "label": "structural_tag",
+          "kind": "blue"
+        }
+      ]
+    },
+    {
+      "label": "compile (host)",
+      "nodes": [
+        {
+          "id": "gm",
+          "label": "GrammarManager",
+          "kind": "accent",
+          "sub": "grammar_queue"
+        },
+        {
+          "id": "base",
+          "label": "BaseGrammarBackend",
+          "kind": "accent",
+          "sub": "ThreadPool + LRU"
+        },
+        {
+          "id": "reason",
+          "label": "ReasonerGrammarBackend",
+          "kind": "purple",
+          "sub": "thinking + answer"
+        }
+      ]
+    },
+    {
+      "label": "backend",
+      "nodes": [
+        {
+          "id": "xg",
+          "label": "xgrammar",
+          "kind": "green",
+          "sub": "默认后端"
+        },
+        {
+          "id": "llg",
+          "label": "llguidance",
+          "kind": "green"
+        },
+        {
+          "id": "outl",
+          "label": "outlines",
+          "kind": "green"
+        }
+      ]
+    },
+    {
+      "label": "per step (GPU)",
+      "nodes": [
+        {
+          "id": "mask",
+          "label": "grammar_mask",
+          "kind": "yellow",
+          "sub": "fill_vocab_mask"
+        },
+        {
+          "id": "samp",
+          "label": "Sampler",
+          "kind": "yellow",
+          "sub": "-inf → softmax → 采样"
+        },
+        {
+          "id": "fsm",
+          "label": "accept_token",
+          "kind": "yellow",
+          "sub": "FSM 推进"
+        }
+      ]
+    },
+    {
+      "label": "parse (after detokenize)",
+      "nodes": [
+        {
+          "id": "detok",
+          "label": "Detokenizer",
+          "kind": "default"
+        },
+        {
+          "id": "rp",
+          "label": "ReasoningParser",
+          "kind": "purple"
+        },
+        {
+          "id": "fc",
+          "label": "FunctionCallParser",
+          "kind": "purple"
+        },
+        {
+          "id": "sse",
+          "label": "SSE chunk",
+          "kind": "default"
+        }
+      ]
+    }
   ],
   "links": [
-    {"from": "schema", "to": "gm"},
-    {"from": "regex", "to": "gm"},
-    {"from": "tools", "to": "gm", "label": "tag"},
-    {"from": "tag", "to": "gm"},
-    {"from": "gm", "to": "base", "label": "key"},
-    {"from": "base", "to": "reason", "dashed": true},
-    {"from": "base", "to": "xg"},
-    {"from": "base", "to": "llg"},
-    {"from": "base", "to": "outl"},
-    {"from": "reason", "to": "xg", "dashed": true},
-    {"from": "gm", "to": "mask", "label": "grammars"},
-    {"from": "mask", "to": "samp", "label": "行 mask"},
-    {"from": "samp", "to": "fsm", "label": "token"},
-    {"from": "fsm", "to": "mask", "label": "下一步状态", "dashed": true, "color": "green"},
-    {"from": "samp", "to": "detok", "label": "ids", "color": "blue"},
-    {"from": "detok", "to": "rp", "label": "text"},
-    {"from": "rp", "to": "fc"},
-    {"from": "fc", "to": "sse", "label": "tool_calls"},
-    {"from": "rp", "to": "sse", "label": "reasoning_content"}
+    {
+      "from": "schema",
+      "to": "gm"
+    },
+    {
+      "from": "regex",
+      "to": "gm"
+    },
+    {
+      "from": "tag",
+      "to": "gm"
+    },
+    {
+      "from": "base",
+      "to": "reason",
+      "dashed": true
+    },
+    {
+      "from": "base",
+      "to": "xg"
+    },
+    {
+      "from": "base",
+      "to": "llg"
+    },
+    {
+      "from": "base",
+      "to": "outl"
+    },
+    {
+      "from": "xg",
+      "to": "mask",
+      "label": "fill_vocab_mask"
+    },
+    {
+      "from": "mask",
+      "to": "samp",
+      "label": "行 mask"
+    },
+    {
+      "from": "samp",
+      "to": "fsm",
+      "label": "token"
+    },
+    {
+      "from": "detok",
+      "to": "rp"
+    },
+    {
+      "from": "rp",
+      "to": "fc"
+    },
+    {
+      "from": "fc",
+      "to": "sse",
+      "label": "tool_calls"
+    }
   ]
 }

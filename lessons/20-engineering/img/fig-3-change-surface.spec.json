@@ -1,0 +1,127 @@
+{
+  "type": "arch",
+  "title": "改一个 flag 的改动面：从字段到测试",
+  "subtitle": "最小改动 6 个落点：字段、校验、消费点、单测、e2e、文档；ServerArgs 只负责组装",
+  "width": 1180,
+  "rows": [
+    {
+      "label": "配置",
+      "nodes": [
+        {
+          "id": "field",
+          "label": "fields/<ns>.py",
+          "kind": "accent",
+          "sub": "A[T, help] + 默认值"
+        },
+        {
+          "id": "hook",
+          "label": "*_hook.py",
+          "kind": "accent",
+          "sub": "跨字段校验"
+        }
+      ]
+    },
+    {
+      "label": "组装",
+      "nodes": [
+        {
+          "id": "args",
+          "label": "ServerArgs",
+          "kind": "yellow",
+          "sub": "collect_input_fields"
+        },
+        {
+          "id": "help",
+          "label": "--help",
+          "kind": "default",
+          "sub": "help 文本"
+        }
+      ]
+    },
+    {
+      "label": "运行时",
+      "nodes": [
+        {
+          "id": "consume",
+          "label": "消费点",
+          "kind": "green",
+          "sub": "get_*() / 分支"
+        },
+        {
+          "id": "layer",
+          "label": "层实现",
+          "kind": "green",
+          "sub": "prefill.py 等"
+        }
+      ]
+    },
+    {
+      "label": "产出",
+      "nodes": [
+        {
+          "id": "unit",
+          "label": "unit 测试",
+          "kind": "purple",
+          "sub": "默认值 / 校验"
+        },
+        {
+          "id": "e2e",
+          "label": "e2e 测试",
+          "kind": "purple",
+          "sub": "起 server 验行为"
+        },
+        {
+          "id": "docs",
+          "label": "docs 页面",
+          "kind": "default",
+          "sub": "参数 / 限制"
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": "field",
+      "to": "args",
+      "label": "字段"
+    },
+    {
+      "from": "hook",
+      "to": "args",
+      "label": "校验"
+    },
+    {
+      "from": "args",
+      "to": "help"
+    },
+    {
+      "from": "args",
+      "to": "consume",
+      "label": "读取"
+    },
+    {
+      "from": "consume",
+      "to": "layer"
+    },
+    {
+      "from": "consume",
+      "to": "unit",
+      "dashed": true
+    },
+    {
+      "from": "consume",
+      "to": "e2e",
+      "dashed": true
+    },
+    {
+      "from": "layer",
+      "to": "e2e"
+    },
+    {
+      "from": "layer",
+      "to": "docs",
+      "dashed": true,
+      "label": "说明"
+    }
+  ]
+}

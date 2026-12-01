@@ -8,14 +8,14 @@
       "label": "northbound",
       "nodes": [
         {
-          "id": "http",
-          "label": "HTTP / OpenAI API",
-          "kind": "accent"
-        },
-        {
           "id": "router",
           "label": "Rust router",
           "kind": "yellow"
+        },
+        {
+          "id": "http",
+          "label": "HTTP / OpenAI API",
+          "kind": "accent"
         }
       ]
     },
@@ -74,9 +74,14 @@
   ],
   "links": [
     {
+      "from": "router",
+      "to": "http",
+      "label": "转发"
+    },
+    {
       "from": "http",
       "to": "tm",
-      "label": "HTTP"
+      "label": "请求"
     },
     {
       "from": "tm",

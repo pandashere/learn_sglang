@@ -1,40 +1,40 @@
 {
   "type": "arch",
   "title": "ModelRunner 的内部组件与构建顺序",
-  "subtitle": "同一个 runner 由四个启动阶段搭起来；每个阶段只消费上一阶段的产物",
-  "width": 1100,
+  "subtitle": "同一个 runner 由四个启动阶段搭起来；每个阶段只消费上一阶段的产物，sub 标出它由哪个阶段产出",
+  "width": 1120,
   "rows": [
     {
-      "label": "① ModelRunner.__init__ · 采样器与权重（initialize）",
-      "height": 52,
+      "label": "阶段 1 · ModelRunner.__init__ → initialize()：采样器与权重",
+      "height": 60,
       "nodes": [
-        {"id": "sampler", "label": "sampler = create_sampler()", "kind": "green", "mono": true},
-        {"id": "model", "label": "model（load_model）", "kind": "purple"}
+        {"id": "sampler", "label": "sampler = create_sampler()", "kind": "green", "mono": true, "sub": "阶段 1 产出"},
+        {"id": "model", "label": "model（load_model）", "kind": "purple", "sub": "阶段 1 产出"}
       ]
     },
     {
-      "label": "② alloc_memory_pool · KV 池与请求槽（第 9 章）",
-      "height": 52,
+      "label": "阶段 2 · alloc_memory_pool：KV 池与请求槽（第 9 章）",
+      "height": 60,
       "nodes": [
-        {"id": "req", "label": "req_to_token_pool", "mono": true},
-        {"id": "kv", "label": "token_to_kv_pool", "mono": true},
-        {"id": "sp", "label": "sampling_pipeline", "mono": true}
+        {"id": "req", "label": "req_to_token_pool", "mono": true, "sub": "阶段 2 产出"},
+        {"id": "kv", "label": "token_to_kv_pool", "mono": true, "sub": "阶段 2 产出"},
+        {"id": "sp", "label": "sampling_pipeline", "mono": true, "sub": "阶段 2 产出"}
       ]
     },
     {
-      "label": "③ init_attention_backends · 按 (prefill, decode) 建后端（第 11 章）",
-      "height": 52,
+      "label": "阶段 3 · init_attention_backends：按 (prefill, decode) 建后端（第 11 章）",
+      "height": 60,
       "nodes": [
-        {"id": "attn", "label": "attn_backend", "kind": "blue", "mono": true}
+        {"id": "attn", "label": "attn_backend", "kind": "blue", "mono": true, "sub": "阶段 3 产出"}
       ]
     },
     {
-      "label": "④ init_cuda_graphs · 三个执行体，forward 时按 ForwardMode 选一个",
-      "height": 52,
+      "label": "阶段 4 · init_cuda_graphs：三个执行体，forward 时按 ForwardMode 选一个",
+      "height": 60,
       "nodes": [
-        {"id": "eager", "label": "eager_runner", "mono": true},
-        {"id": "prefill", "label": "prefill_cuda_graph_runner", "mono": true},
-        {"id": "decode", "label": "decode_cuda_graph_runner", "mono": true}
+        {"id": "eager", "label": "eager_runner", "mono": true, "sub": "阶段 4 产出，始终存在"},
+        {"id": "prefill", "label": "prefill_cuda_graph_runner", "mono": true, "sub": "阶段 4 产出"},
+        {"id": "decode", "label": "decode_cuda_graph_runner", "mono": true, "sub": "阶段 4 产出"}
       ]
     }
   ],
@@ -42,6 +42,7 @@
     {"from": "sampler", "to": "sp", "color": "green", "label": "包装"},
     {"from": "kv", "to": "attn", "color": "blue", "label": "kv_layers"},
     {"from": "attn", "to": "prefill", "label": "metadata 可捕获"},
-    {"from": "attn", "to": "decode", "label": "metadata 可捕获"}
+    {"from": "attn", "to": "decode", "label": "metadata 可捕获"},
+    {"from": "eager", "to": "decode", "color": "dim", "dashed": true, "label": "共用输入缓冲"}
   ]
 }

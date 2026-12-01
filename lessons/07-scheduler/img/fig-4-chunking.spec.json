@@ -1,29 +1,85 @@
 {
-  "type": "flow",
-  "title": "chunked prefill 的切分：同一份 2048 token 预算怎样在 3 个请求之间流转",
-  "subtitle": "对应正文“可算的例子”：chunked_prefill_size=2048，max_running_requests=2，page_size=1",
-  "width": 1180,
-  "stepHeight": 60,
-  "actors": [
-    {"id": "waiting", "label": "waiting_queue", "kind": "blue"},
-    {"id": "chunked", "label": "chunked_reqs", "kind": "yellow"},
-    {"id": "adder", "label": "PrefillAdder", "kind": "green"},
-    {"id": "batch", "label": "ScheduleBatch", "kind": "accent"},
-    {"id": "kv", "label": "KV 池", "kind": "purple"}
-  ],
+  "type": "budget",
+  "title": "chunked prefill 的预算与请求行：每步 2048 的额度，切给谁、谁在等",
+  "subtitle": "左侧每条 = 该调度步可用的 2048 token 预算（按比例切分）；右侧 = 三个请求的行占用与步末存活 KV。编号同正文 S1-S6。",
   "steps": [
-    {"from": "waiting", "to": "adder", "label": "S1 取 A(3000 tok)", "note": "rem_chunk_tokens = 2048"},
-    {"from": "adder", "to": "batch", "label": "切 2048，余 952", "note": "A 成为 chunked_req"},
-    {"from": "batch", "to": "kv", "label": "alloc 2048", "note": "A 已占 2048"},
-    {"from": "chunked", "to": "adder", "label": "S2 A 续 952", "note": "prefix_len 已是 2048"},
-    {"from": "adder", "to": "batch", "label": "A 952 + B 切 1096", "note": "本步正好用满 2048"},
-    {"from": "batch", "to": "kv", "label": "alloc 2048", "note": "A=3000，B=1096"},
-    {"from": "chunked", "to": "adder", "label": "S3 B 续 404", "note": "C 无空闲行，未准入"},
-    {"from": "batch", "to": "kv", "label": "alloc 404", "note": "B=1500"},
-    {"from": "batch", "to": "kv", "label": "S4 decode A,B", "note": "alloc 2；A 完成释放 3001"},
-    {"from": "waiting", "to": "adder", "label": "S5 取 C(500)", "note": "A 释放出 1 行"},
-    {"from": "batch", "to": "kv", "label": "alloc 500", "note": "C=500"},
-    {"from": "batch", "to": "kv", "label": "S6 decode B,C", "note": "alloc 2；B、C 完成"}
+    {
+      "name": "S1",
+      "segs": [
+        [
+          "A 2048",
+          2048,
+          "blue"
+        ]
+      ],
+      "cum": 2048,
+      "rows": "A",
+      "alive": "2 048"
+    },
+    {
+      "name": "S2",
+      "segs": [
+        [
+          "A 952",
+          952,
+          "blue"
+        ],
+        [
+          "B 1096",
+          1096,
+          "green"
+        ]
+      ],
+      "cum": 4096,
+      "rows": "A,B",
+      "alive": "4 096"
+    },
+    {
+      "name": "S3",
+      "segs": [
+        [
+          "B 404",
+          404,
+          "green"
+        ]
+      ],
+      "cum": 4500,
+      "rows": "A,B",
+      "alive": "4 500",
+      "reject": "C 等待：无空闲行 ✕"
+    },
+    {
+      "name": "S4",
+      "segs": [],
+      "cum": 4502,
+      "rows": "A,B",
+      "alive": "1 501",
+      "decode": true
+    },
+    {
+      "name": "S5",
+      "segs": [
+        [
+          "C 500",
+          500,
+          "purple"
+        ]
+      ],
+      "cum": 5002,
+      "rows": "B,C",
+      "alive": "2 001"
+    },
+    {
+      "name": "S6",
+      "segs": [],
+      "cum": 5004,
+      "rows": "B,C",
+      "alive": "0",
+      "decode": true
+    }
   ],
-  "legend": true
+  "peak_note": "峰值 4 502 = S4 释放 A 之前（A 3 001 + B 1 501）；释放 A 后为 1 501。",
+  "sum_note": "累计 5 004 只是各步分配之和，不对应任何时刻的占用。",
+  "row_note": "每步的行占用：S1-S3 是 A、B 两行（满）；S4 末 A 释放后只剩 B；S5 起 B、C 两行。",
+  "renderer": "lessons/07-scheduler/img/custom_figs.py（diagram.py 无 gantt/budget 类型）"
 }

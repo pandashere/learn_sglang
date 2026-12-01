@@ -1,69 +1,102 @@
 {
-  "type": "flow",
-  "title": "overlap 的一步：CPU 调度第 k+1 步时，GPU 还在跑第 k 步的 forward",
-  "subtitle": "result_queue 只留一项；主机只在 copy_done.synchronize() 处等 GPU",
-  "width": 1180,
-  "stepHeight": 64,
-  "actors": [
+  "type": "gantt",
+  "title": "overlap 的一步：CPU 在组第 k+1 步时，GPU 还在跑第 k 步的 forward",
+  "subtitle": "横轴是时间（同一套相对刻度）；条的长度代表占用时长。暂停动画也能读出哪一段在重叠、主机在哪一行等 GPU。",
+  "lanes": [
     {
-      "id": "sched",
-      "label": "Scheduler(CPU)",
-      "kind": "green",
-      "sub": "schedule_stream"
+      "name": "Scheduler(CPU)",
+      "sub": "组 batch / 处理结果",
+      "color": "green"
     },
     {
-      "id": "fwd",
-      "label": "forward_stream",
-      "kind": "accent",
-      "sub": "GPU"
+      "name": "forward_stream",
+      "sub": "一次 forward 占一整段",
+      "color": "accent"
     },
     {
-      "id": "copy",
-      "label": "copy_stream",
-      "sub": "D2H 回读"
-    },
-    {
-      "id": "rq",
-      "label": "result_queue",
-      "kind": "blue"
+      "name": "copy_stream",
+      "sub": "结果 D2H",
+      "color": "blue"
     }
   ],
-  "steps": [
+  "bars": [
     {
-      "from": "sched",
-      "to": "fwd",
+      "lane": 0,
+      "t0": 0.0,
+      "t1": 0.85,
       "label": "run_batch(k)",
-      "note": "只发起，不等待"
+      "color": "green",
+      "opacity": 0.22,
+      "note": "不等 GPU"
     },
     {
-      "from": "fwd",
-      "to": "copy",
-      "label": "copy_to_cpu(k)",
-      "note": "copy_stream.wait_stream(forward)"
-    },
-    {
-      "from": "sched",
-      "to": "rq",
-      "label": "append result(k)",
-      "note": "batch.copy() 快照"
-    },
-    {
-      "from": "rq",
-      "to": "sched",
+      "lane": 0,
+      "t0": 0.85,
+      "t1": 1.85,
       "label": "process result(k-1)",
-      "note": "唯一硬同步点"
+      "color": "green",
+      "opacity": 0.22
     },
     {
-      "from": "sched",
-      "to": "sched",
-      "label": "schedule(k+1)",
-      "note": "与 forward(k) 并行"
+      "lane": 0,
+      "t0": 1.85,
+      "t1": 3.85,
+      "label": "schedule batch(k+1)",
+      "color": "green",
+      "opacity": 0.38
     },
     {
-      "from": "sched",
-      "to": "fwd",
+      "lane": 0,
+      "t0": 3.85,
+      "t1": 4.55,
       "label": "run_batch(k+1)",
-      "note": "input_ids 由 future_map 取"
+      "color": "green",
+      "opacity": 0.22
+    },
+    {
+      "lane": 1,
+      "t0": 0.85,
+      "t1": 4.0,
+      "label": "forward(k)",
+      "color": "accent",
+      "opacity": 0.3,
+      "note": "采到 k 的 token"
+    },
+    {
+      "lane": 1,
+      "t0": 4.55,
+      "t1": 7.0,
+      "label": "forward(k+1)",
+      "color": "accent",
+      "opacity": 0.3
+    },
+    {
+      "lane": 2,
+      "t0": 4.0,
+      "t1": 4.6,
+      "label": "copy(k)",
+      "color": "blue",
+      "opacity": 0.3
     }
-  ]
+  ],
+  "band": {
+    "t0": 1.85,
+    "t1": 3.85,
+    "label": "阴影区间 = 重叠：CPU 组 batch(k+1) 的同时，GPU 在跑 forward(k)"
+  },
+  "sync": {
+    "t": 0.85,
+    "label": "copy_done(k-1).synchronize()：唯一的主机阻塞"
+  },
+  "copy_note": {
+    "t": 4.3,
+    "y": 405,
+    "label": "→ result_queue（下一轮处理）"
+  },
+  "notes": [
+    "静态读法：绿色条 = CPU 在干什么；橙色条 = GPU 在算什么；蓝色条 = 结果什么时候回读到主机。",
+    "① 发起 forward(k) 后 CPU 立刻返回；② 处理 k-1 时只在黄线处等一次；③ 组 batch(k+1) 与 forward(k) 重叠。",
+    "copy(k) 落在 forward(k) 之后，供下一轮 process result(k) 使用。"
+  ],
+  "renderer": "lessons/07-scheduler/img/custom_figs.py（diagram.py 无 gantt/budget 类型）"
 }

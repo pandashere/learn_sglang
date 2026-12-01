@@ -62,26 +62,31 @@
 
 ## 一、模块总览：三类池各管什么
 
-图 9-1 是这一章的地图。左边是索引（请求表），中间是分配器（页级空闲表 + 展开出的 slot 号），
-右边是显存（每层一份 K/V 缓冲）。三者之间只有一种数据在流动：**slot 号**。
+图 9-1 是这一章的地图，从上到下四层：索引（请求表）、分配器（页级空闲表 + 展开出的 slot 号）、
+显存（每层一份 K/V 缓冲）、以及由它们推出来的"每 token 字节数"。前三层之间只有一种数据在流动：
+**slot 号**；最底下那层把"H × D × itemsize"乘成一个 token 的 KV 字节数。
 
-![图 9-1 KV 内存池的三层布局](img/fig-1-layout.svg)
+![图 9-1 KV 内存池的三层布局与每 token 字节链](img/fig-1-layout.svg)
 
-图 9-1 KV 内存池的三层布局
+图 9-1 KV 内存池的三层布局与每 token 字节链
 
-三者的职责边界值得先说清：
-
-- **请求表不存 KV**。它是 `int32`，形状 `(rows, row_width)`，一行几 KB 到几十 KB。它是
-  attention 与池子之间唯一的间接层。
+- **请求表不存 KV**。它是 `int32`，形状 `(rows, row_width)`，所以**一行 = 4 B × `row_width`**：
+  4k 上下文一行 16 KB，32k 上下文一行 128 KB，128k 上下文一行 512 KB。它是 attention 与池子之间
+  唯一的间接层。
 - **分配器不存 KV，也不存 token**。它只存"哪些页空着"（`free_pages`）和一段页的元信息
   （`page_size`、`need_sort`、`free_group`）。
 - **池不关心请求**。它只知道 `k_buffer[layer][loc]`，`loc` 从哪来、属于谁，它一律不问。
 
-这种"三层各自只认编号"的设计带来一个直接好处：**前缀共享几乎是免费的**。两个请求的行里写
-同样的 slot 号即可，池子与分配器都不需要知道这件事（第 8 章的 `checkpoint` 做的就是这个）。
+"三层各自只认编号"带来一个直接好处：**前缀共享几乎是免费的**——两个请求的行里写同样的 slot
+号即可，池子与分配器都不需要知道这件事（第 8 章的 `checkpoint` 做的就是这个）。
 
-图 9-2 是一次完整的分配 → 写入 → 释放 → 复用。注意第 4、5 步之间：`checkpoint` 把 slot 交给
-树之后，请求自己那份**重复分配**会立刻退回；而树持有的那份要等淘汰或请求退出才退。
+一个请求的 row 在 `alloc_for_extend` 里分配、在 `release_kv_cache` 里还（§三 第 3、5 步）；池里
+的 slot 则由分配器在"树松手"之后回收。
+
+图 9-2 是一次完整的分配 → 写入 → 释放 → 复用。注意第 4、5 步之间：`checkpoint` 把 slot 交给树
+之后，**只有"这段已被同批请求插入"时**请求自己那份重复的才退回，正常路径第 5 步为空；树持有的
+那份则等淘汰或请求退出才退。`alloc_for_extend` 只为 `extend_num_tokens` 分配
+（`python/sglang/srt/mem_cache/allocation.py:425-433`），命中前缀的 slot 不重新分配。
 
 ![图 9-2 一次分配 → 写入 → 释放 → 复用](img/fig-2-alloc-flow.svg)
 
@@ -196,7 +201,7 @@ so attention tables indexed by KV position are sized to this width"。
     ):
 ```
 
-`size` 就是"这个池能装多少个 token"，等于第 9.3 节算出来的 `max_total_num_tokens`。
+`size` 就是"这个池能装多少个 token"，等于 §三 第 1 步算出来的 `max_total_num_tokens`。
 `head_num` 传的是 **KV 头数**（GQA 下远小于 Q 头数），不是 attention 头数。`v_head_dim`
 可以不同于 `head_dim`（如 DeepSeek 系列的 MLA 走另一个池，而部分模型 V 维度不同）。
 
@@ -226,13 +231,14 @@ list**，不是三维大张量——每层独立分配，这样层间可以有�
 那个多出来的 `page_size` 是三件事叠加的结果，值得单独推一遍：
 
 1. `PagedTokenToKVPoolAllocator.clear()` 里 `free_pages = arange(1, num_pages + 1)`，而
-   `num_pages = size // page_size`。所以可分配的页号是 `1 .. num_pages`，共 `num_pages` 个页。
+   `num_pages = size // page_size`。这里的整除是有前提的：`size` 已在 §三 第 1 步的
+   `// page_size * page_size` 里取整到页。所以可分配的页号是 `1 .. num_pages`，共 `num_pages` 页。
 2. 页号 `p` 覆盖 slot `[p*page_size, (p+1)*page_size)`，最大页号 `num_pages` 覆盖到
    slot `(num_pages+1)*page_size - 1 = size + page_size - 1`。
 3. 所以缓冲至少要 `size + page_size` 行。第 0 页（slot `0 .. page_size-1`）就是填充页。
 
-页大小为 1 时退化成 `size + 1` 行、slot 0 是填充槽，与请求表的 `size + 1` 完全对称。这条
-"缓冲要多一页"的约束在 `_build_kv_buffer_descs` 里是硬断言：
+页大小为 1 时退化成 `size + 1` 行、slot 0 是填充槽，与请求表的 `size + 1` 对称。这条约束在
+`_build_kv_buffer_descs` 里是硬断言：
 
 `python/sglang/srt/mem_cache/memory_pool.py:2921-2941`（节选）
 
@@ -243,10 +249,7 @@ list**，不是三维大张量——每层独立分配，这样层间可以有�
         for shape in (k_shape, v_shape):
             if shape[0] != expected_rows:
                 raise ValueError(
-                    f"KV buffer shape {shape} does not lead with {expected_rows} rows of "
-                    f"{tokens_per_row} token(s) ({self.kv_cache_layout!r} layout); a pool "
-                    "whose leading axis is not tokens or pages must override "
-                    "_build_kv_buffer_descs."
+                    # … "KV buffer shape … does not lead with N rows of M token(s)" …
                 )
 ```
 
@@ -314,14 +317,14 @@ MLA（multi-head latent attention）把 K/V 压成一个潜在向量，池的形
 ```
 
 `kv_cache_dim = kv_lora_rank + qk_rope_head_dim`（未做 FP8 打包时），中间那个 `1` 是"一个头"
-的退化维度——MLA 所有头共享同一条潜在向量，所以头上没有并行。`get_value_buffer` 取的是
-`[..., :kv_lora_rank]` 那一段，`get_key_buffer` 取整条：K 含 RoPE 部分，V 只是潜在部分。同一个
+的退化维度——MLA 所有头共享同一条潜在向量，所以头上没有并行。`get_value_buffer`
+（`python/sglang/srt/mem_cache/memory_pool.py:5206-5214`）取的是 `[..., :kv_lora_rank]` 那一段，`get_key_buffer` 取整条：K 含 RoPE 部分，V 只是潜在部分。同一个
 `kv_buffer` 被两个读接口切成两段用，这也是 MLA 池没有独立 `v_buffer` 的原因。
 
 对照 MHA：一个 token 在 MHA 池里占 `head_num * (head_dim + v_head_dim)` 个元素/层，在 MLA 池里
 占 `kv_lora_rank + qk_rope_head_dim` 个元素/层。以 8 头 128 维算，MHA 是 2048，MLA 典型值是
-576（512 + 64）——这正是 MLA 省显存的来源，也是第 9.3 节 `cell_size` 里 `use_mla_backend`
-走另一条分支的原因。
+576（512 + 64）——这正是 MLA 省显存的来源，也是 §三 第 1 步 `cell_size` 里 `use_mla_backend` 走
+另一条分支的原因。
 
 ### 2.4 分配器：页级空闲表
 
@@ -353,11 +356,9 @@ MLA（multi-head latent attention）把 K/V 压成一个潜在向量，池的形
         self.free_group: list[torch.Tensor] | None = None
 ```
 
-分配器**持有池的引用**（`self._kvcache`），因为 `get_cpu_copy` / `load_cpu_copy` 要转发给它。
-`need_sort` 决定释放时是"立刻并回空闲表"还是"先攒在 `release_pages` 里等下次分配不足时再排序
-合并"——这是拿一次排序换多次拼接的取舍。
-
-页大小为 1 的实现最简单：`free_pages` 就是一个候选 slot 号数组，`alloc` 从头部切一片。
+分配器还持有池的引用（`self._kvcache`，转发 `get_cpu_copy`）；`need_sort` 决定释放是立刻并回空闲
+表，还是先攒在 `release_pages` 里等下次分配不足时再排序合并。页大小为 1 的实现最简单：
+`free_pages` 就是一个候选 slot 号数组，`alloc` 从头部切一片。
 
 `python/sglang/srt/mem_cache/allocator/token.py:41-66`
 
@@ -448,7 +449,7 @@ MLA（multi-head latent attention）把 K/V 压成一个潜在向量，池的形
         ps = self.page_size
         assert start_pos % ps == 0, f"segment start {start_pos} is not page-aligned"
         reps = free_index[::ps]
-        # … debug_mode 下用 CPU 上的 sort/unique 做参考校验（NPU 子类刻意避开 device unique）
+        # … debug_mode 下用 CPU 的 sort/unique 做参考校验 …
         self.free_page_ids(reps // ps)
 ```
 
@@ -461,7 +462,8 @@ MLA（multi-head latent attention）把 K/V 压成一个潜在向量，池的形
   取每页第一个元素，一次索引就得到每页的代表，省掉 `torch.unique`（在 CUDA 上那是一次
   排序 + 同步）。它的 `start_pos` 断言就是上面那条语义的守门人。
 
-`torch.unique` 在 HIP 上第一次调用会 JIT 编译 rocPRIM 内核、耗时约 200 ms，所以
+`torch.unique` 在 HIP 上第一次调用会 JIT 编译 rocPRIM 内核、耗时约 200 ms
+（`python/sglang/srt/mem_cache/allocator/paged.py:159-168` 的预热注释），所以
 `PagedTokenToKVPoolAllocator.__init__` 里有一段预热的代码（用一次 `unique` 把它编译掉），
 避免第一个请求吃这个延迟。
 
@@ -529,15 +531,11 @@ MLA（multi-head latent attention）把 K/V 压成一个潜在向量，池的形
         slack_gb = pre_model_load_memory * (1 - get_schedule().mem_fraction_static)
 ```
 
-`pre_model_load_memory` 是**装权重之前**测到的可用显存（即整卡容量减去驱动/上下文开销）。于是：
-
-```text
-KV 预算 ≈ (装权重后仍空闲的显存) − pre_model_load_memory × (1 − mem_fraction_static)
-        ≈ pre_model_load_memory × mem_fraction_static − 权重占用
-```
-
-把 `mem_fraction_static` 理解成"权重 + KV 池占整卡的比例"，剩下的 `1 − frac` 是留给激活、
-CUDA Graph、通信缓冲的运行时余量。这也是为什么它调大能多拿 KV、但太大会 OOM 在别处。
+`pre_model_load_memory` 是**装权重之前**测到的可用显存（整卡减去驱动/上下文开销），于是
+`KV 预算 ≈ (装权重后空闲) − pre_model_load_memory × (1 − mem_fraction_static)`，也就是
+`≈ pre_model_load_memory × mem_fraction_static − 权重占用`。把 `mem_fraction_static` 理解成
+"权重 + KV 池占整卡的比例"，剩下的 `1 − frac` 就是留给激活、CUDA Graph、通信缓冲的余量——这也
+是它调大能多拿 KV、但太大会在别处 OOM 的原因。
 
 最后一步是除法，并且**向下取整到页**。
 
@@ -586,19 +584,9 @@ token 数 = 52 GiB ÷ 128 KiB
 掉 token；但每层缓冲会多出一页（`size + page_size` 行），`page_size=16` 时多 16 行，相对
 42 万行可以忽略。
 
-这组数字是**按源码公式手算的**，不是实测日志；同一台机器上 `_finalize_allocation_log` 会把这
-两个数打出来：
-
-`python/sglang/srt/mem_cache/memory_pool.py:2198-2203`
-
-```python
-            logger.info(
-                f"{cache_name} {'VA upper bound' if self.post_capture_active else 'is allocated'}. dtype: {self.dtype}, "
-                f"#tokens: {num_tokens}, K size: {k_size_GB:.2f} GB, "
-                f"V size: {v_size_GB:.2f} GB"
-            )
-            self.mem_usage = k_size_GB + v_size_GB
-```
+这组数是**按源码公式手算的**，不是实测日志；`_finalize_allocation_log`
+（`python/sglang/srt/mem_cache/memory_pool.py:2198-2203`）会把 `#tokens`、`K size`、`V size`
+三个数打出来。
 
 启动日志里搜 `KV Cache is allocated` 就能对上手算结果。注意 K 与 V 各 26 GiB（`8 × 128 × 32 ×
 2 B = 64 KiB` 每 token 每侧），合计 52 GiB。
@@ -642,9 +630,9 @@ def alloc_token_slots(
 例如请求 A 的 `prefix_len=5`、`page_size=16`：上一次分配给了 slot 0..15（一页），本次
 extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47）"。
 
-`alloc_extend_naive` 里的三段式（`num1` / `num2` / `num3`）就是"补齐当前页 / 整页 / 最后一页的
-余下"的教科书写法。这里不展开，只需要记住：**页模式下分配是"按请求续页"而不是"按批切片"**，
-所以它必须知道每个请求的 `last_loc`。
+`alloc_extend_naive`（`python/sglang/srt/mem_cache/allocator/paged.py:38-87`）里的三段式
+（`num1` / `num2` / `num3`）就是"补齐当前页 / 整页 / 最后一页的余下"的教科书写法。这里不展开，
+只需记住：**页模式下分配是"按请求续页"而不是"按批切片"**，所以它必须知道每个请求的 `last_loc`。
 
 分配结果写进请求表。这一步同样分两条路，非 Triton 后端的回退分支最能说明语义。
 
@@ -666,11 +654,8 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
         cache_k: torch.Tensor,
         cache_v: torch.Tensor,
     ):
-        # Per-layer physical write into K/V buffer ``layer_idx``. Override for
-        # layouts that change buffer identity (e.g. PageMajorMHATokenToKVPool's
-        # 4-D strided views). ``loc`` and the cache tensors are already dtype-cast
-        # and viewed as ``store_dtype`` by ``set_kv_buffer``.
-        # …
+        # Per-layer physical write into K/V buffer ``layer_idx`` …
+        # （原注释略）…
         _set_kv_buffer_impl(
             cache_k,
             cache_v,
@@ -724,13 +709,12 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
 
 ### 第 6 步：复用
 
-释放回 `free_pages` 的页不会清零。下一次 `alloc` 拿到同一个页时，旧内容仍在显存里——这没关系，
-因为写 KV 是**整行覆盖**：新 token 的 K/V 会覆盖旧值，而 attention 只按 `seq_len` 读有效前缀。
-不清零省下的是 `memset` 的带宽，这在长上下文场景下不小。
+释放回 `free_pages` 的页不会清零。下一次 `alloc` 拿到同一个页时旧内容仍在，但写 KV 是**整行覆
+盖**：新 token 的 K/V 覆盖旧值，attention 只按 `seq_len` 读有效前缀。省下的是 `memset` 带宽。
 
-页模式还多一个守卫：`supports_reuse_guard`。若 PD 分离的接收端还没把 KV 写完，释放的页必须先
-"暂存"，等一个 CUDA event 完成后再并入空闲表，否则下一批请求可能读到半成品。这就是
-`staged_pages` 与 `_staged_guard_event` 的用途——它们只在 `need_sort` 或 PD 场景下非空。
+页模式还多一个守卫 `supports_reuse_guard`：源码 docstring 说的是"覆盖 scheduler 释放这些页时仍在
+飞行中的 KV 写"，那些写与 PD 传输不在同一 stream 上排序，所以先"暂存"、等 CUDA event 完成后并入
+空闲表（`paged.py:178-185`）；这就是 `staged_pages` 与 `_staged_guard_event` 的用途。
 
 ## 四、实现细节与设计取舍
 
@@ -744,8 +728,8 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
 | KV 池 slot 0 | 1 个 slot（页模式 1 页） | 同上 | 哑写入落到合法地址而不是越界 |
 | `free_pages` 从 1 开始 | — | 分配器 | 保证上面两个"0"永不被分配出去 |
 
-如果只在 `req_to_token` 上补一行而池里不补，padding 批会把 KV 写到 slot 0——那里可能是某个真
-请求的数据。如果两处都补了但 `free_pages` 从 0 开始，slot 0 会被分配出去，等于白补。
+只在 `req_to_token` 补一行而池里不补，padding 批会把 KV 写到 slot 0（可能是真请求的数据）；两处
+都补了但 `free_pages` 从 0 开始，slot 0 又会被分配出去，等于白补。
 
 ### 4.2 页大小的三个连带效应
 
@@ -753,26 +737,36 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
 
 1. **池多一页**（`size + page_size` 行）。因为 `free_pages` 的上界是 `num_pages` 而不是
    `num_pages - 1`。
-2. **释放必须页对齐**。`free` 的 `unique(idx // ps)` 会整页释放，`free_segment` 用断言挡住
-   非对齐起点。错误的对齐会静默地释放别人还在用的 slot——这是本章最危险的一类 bug。
-3. **请求行里出现"半页"**。`prefix_len` 不必是页的整数倍（第 8 章 §4.2：半页不进树），所以
-   一个请求的 `[0, prefix_len)` 与 `[prefix_len, seq_len)` 可能落在同一页里；`free_kv_row`
-   的 `coalesce_ranges` 就是为合并这种"缝在同一页"的相邻段准备的。
+2. **释放必须页对齐**。`free` 的 `unique(idx // ps)` 整页释放，`free_segment` 用断言挡住非对齐
+   起点；错误的对齐会静默释放别人还在用的 slot，这是本章最危险的一类 bug。
+3. **请求行里出现"半页"**：`prefix_len` 不必是页的整数倍（第 8 章 §4.2），于是 `[0, prefix_len)`
+   与 `[prefix_len, seq_len)` 可能落在同一页；`free_kv_row` 的 `coalesce_ranges` 就是为此准备的。
 
-### 4.3 为什么"分配器不记录归属"
+### 4.3 `page_size` 的三种角色
+
+同一个数在三处被当不同的东西用（第 8 章 §4.1 从树那边提过）：
+
+| 角色 | 谁在用 | 取值 / 落点 |
+|---|---|---|
+| 树粒度 | `RadixKey.page_aligned`、`child_key` | `CacheInitParams.page_size`，`radix_cache.py:148-152` |
+| 分配器页宽 | `free_pages` 的单位、`alloc` 的展开 | `--page-size`，默认 1，`paged.py:436-441` |
+| 释放对齐单位 | `free_segment` 的 `start_pos` 断言 | 同上；DCP 下乘 `cp_size`，`base.py:389-399` |
+
+默认值来自 `_page_size_default`（`python/sglang/srt/arg_groups/overrides.py:1717-1739`）：除 MUSA
+与"HIP + `vectorized_5d`"两种情形（各取 64）外都是 **1**；MLA/MHA 后端还会反向强制（第 11 章）。
+
+### 4.4 为什么"分配器不记录归属"
 
 分配器只有一张空闲页表，没有"哪页属于哪个请求"的映射。归属信息完全在请求表（`req_to_token`）
 与树（节点 `value`）里。这么做的代价是**没有任何调试用的反查**——想知道"slot 12345 属于谁"，
 只能扫请求表或遍历树。收益是分配器可以极致简单：两个 `cat`、一个 `unique`、几次切片，没有锁、
 没有元数据。
 
-可观测性由别处补：`pretty_print()` 打印整棵树（带 `r=lock_ref`）、`available_and_evictable_str()`
-打印"可用 + 可回收"、`debug_mode` 下的 `_debug_check_no_duplicate_pages()` 断言空闲表无重复页
-（只在 `SGLANG_DEBUG_MEMORY_POOL=1` 时生效）。
+可观测性由别处补：`pretty_print()` 打整棵树（带 `r=lock_ref`）、`available_and_evictable_str()`
+打"可用 + 可回收"、`debug_mode` 的 `_debug_check_no_duplicate_pages()` 查重复页
+（`SGLANG_DEBUG_MEMORY_POOL=1` 时生效）。
 
-### 4.4 与 radix cache 的引用关系
-
-把两边对齐看，一张表就够：
+### 4.5 与 radix cache 的引用关系
 
 | 动作 | 谁做 | 分配器侧效果 | 树侧效果 |
 |---|---|---|---|
@@ -788,13 +782,14 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
 为什么 `evict` 里那条 `x.parent.lock_ref == 0` 的判断如此重要——它挡住的是"把父节点整段释放，
 而子节点的请求还在读父节点那段 KV"。
 
-### 4.5 其它池与变体（点名）
+### 4.6 其它池与变体（点名）
 
-- **`SWAKVPool`**（`swa_memory_pool.py:53`）：全注意力层与滑窗层各一套池，`size` 与
-  `size_swa` 分别定容；`SWATokenToKVPoolAllocator`（`allocator/swa.py:37`）维护
-  `full_to_swa_index_mapping` 把全注意力 slot 映射到窗口 slot。
-- **`HybridReqToTokenPool`**（`memory_pool.py:1564`）：请求表上再挂一个 `MambaPool`（循环状态 /
-  conv 窗口），行里同时记 KV slot 与 state slot。
+- **`SWAKVPool`**（`swa_memory_pool.py:53`）：全注意力层与滑窗层各一套池。**什么时候遇到**：模型
+  配置里同时有 full 与 sliding 层（如 Qwen2.5-1M、Muse）。配套的
+  `SWATokenToKVPoolAllocator`（`allocator/swa.py:37`）维护 `full_to_swa_index_mapping` 把全注意力
+  slot 映射到窗口 slot。
+- **`HybridReqToTokenPool`**（`memory_pool.py:1564`）：请求表上再挂 `MambaPool`。**什么时候遇到**：
+  Mamba / 线性注意力混血模型，行里同时记 KV slot 与 state slot。
 - **`MLATokenToKVPoolFP4` / `MHATokenToKVPoolFP4` / `DSATokenToKVPool`**：量化与稀疏变体，
   buffer 形状与 `scale` 缓冲不同，`cell_size` 计算也跟着走不同分支。
 - **`NoOpMHATokenToKVPool`**（`memory_pool.py:3686`）：`--prefill-only-disable-kv-cache` 的空池。
@@ -804,7 +799,7 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
 这些变体共享同一组语义：**slot 号是唯一货币，页是唯一释放单位，0 号永不用**。读懂基线实现，
 变体只是换了形状与映射。
 
-### 4.6 HiCache 的接口（细节留第 18 章）
+### 4.7 HiCache 的接口（细节留第 18 章）
 
 池对主机层只暴露三个入口：`get_cpu_copy(indices)`（D2H）、`load_cpu_copy(cpu, indices)`（H2D）、
 `get_contiguous_buf_infos()`（把每层 buffer 的 `data_ptr` / 长度 / 每项字节数交给传输引擎）。
@@ -816,7 +811,8 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
 **KV 不足**。三条防线，从软到硬：（1）**准入预算**——`check_decode_capacity` /
 `create_prefill_budget` 在调度前判断"这批能不能装下"，装不下就不进批；（2）**淘汰**——
 `evict_to_free_tokens` / `tree_cache.evict_for_alloc` 先从树里回收未锁的页；（3）**抢占与抛错**
-——还不够时调度器抢占（第 7 章），最后 `alloc_token_slots` 抛 `RuntimeError`。
+——还不够时调度器抢占（第 7 章），最后 `alloc_token_slots` 抛 `RuntimeError`。前三个函数在
+`python/sglang/srt/mem_cache/capacity.py:282-315`。
 
 **double free**。`free` 的 `unique` 会去重，同一次调用里的重复 slot 不会重复释放页；但**跨调用**
 的重复释放会让同一个页在 `free_pages` 里出现两次，之后被分给两个请求——这是最隐蔽的一类 bug。
@@ -824,19 +820,19 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
 的划分与 `free_segment` 的页对齐断言。
 
 **释放一个不满页的尾部**。`free` 整页释放，所以"释放某页前 3 个 slot"会把同页后 5 个还属于别人
-的 slot 一起放回空闲表。`free_segment` 的 `start_pos` 断言只挡起点不对齐，挡不住"长度不是页整数
-倍"——后者靠约定：树节点的 `value` 永远页对齐且整页，请求行的释放左端永远在页边界。
+的 slot 一起放回空闲表；`free_segment` 的断言只挡起点不对齐，挡不住"长度不是页整数倍"——后者靠
+约定：树节点的 `value` 永远页对齐且整页，请求行的释放左端永远在页边界。
 
-**OOM 时打印整棵树**。`alloc_token_slots` 抛错前调 `tree_cache.pretty_print()`，逐节点输出
-`(token 数, 前 10 个 token, lock_ref)`；在几十万 token 的树上会刷屏，但这是排障时唯一能直接看到
+**OOM 时打印整棵树**：`alloc_token_slots` 抛错前调 `tree_cache.pretty_print()`，逐节点输出
+`(token 数, 前 10 个 token, lock_ref)`——几十万 token 的树上会刷屏，但这是排障时唯一能直接看到
 "谁占着内存"的手段。
 
 **多进程**。每个 TP rank 有自己的池与分配器，容量按 `get_num_kv_heads(tp_size, dcp_size)` 切分后
 各自算一遍，所以各 rank 的 `cell_size` 与 `max_total_num_tokens` 必须一致（否则 all-reduce 的批
 形状对不上）。DP attention 下 `req_pool_indices` 各 rank 不同，但 `out_cache_loc` 语义相同。
 
-**memory saver**。`enable_memory_saver` 把池的分配放进一个可整体释放/恢复的 region
-（`GPU_MEMORY_TYPE_KV_CACHE`），用于 RL 训练里"训练时把推理 KV 全部释放"；它只改分配方式。
+**memory saver**：`enable_memory_saver` 把池的分配放进可整体释放/恢复的 region
+（`GPU_MEMORY_TYPE_KV_CACHE`），给"训练时把推理 KV 全释放"的 RL 场景用；它只改分配方式。
 
 ## 源码坐标
 
@@ -846,12 +842,9 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
 | `python/sglang/srt/mem_cache/allocator/base.py` | 432 行 | 抽象分配器：容量钩子、`free_group`、`free_segment` 契约 |
 | `python/sglang/srt/mem_cache/allocator/token.py` | 96 行 | 页大小为 1 的分配器 |
 | `python/sglang/srt/mem_cache/allocator/paged.py` | 464 行 | 页分配器：`alloc` / `alloc_extend` / `alloc_decode` / `free` |
-| `python/sglang/srt/mem_cache/allocator/swa.py` | 914 行 | 全注意力 + 滑窗双池分配器 |
 | `python/sglang/srt/mem_cache/allocation.py` | — | `alloc_for_extend`、`write_cache_indices`、`alloc_token_slots` |
 | `python/sglang/srt/mem_cache/kv_cache_configurator.py` | 4137 行 | 显存预算、池的构造与装配 |
 | `python/sglang/srt/model_executor/pool_configurator.py` | — | `cell_size` 与 `max_total_num_tokens` |
-| `python/sglang/srt/mem_cache/cache_init_params.py` | 100 行 | 树与池的构造入参 |
-| `python/sglang/srt/mem_cache/common.py` | — | `release_kv_cache`、`free_kv_row` 的调用方 |
 
 ## 常见误读
 
@@ -864,10 +857,8 @@ extend 20 个 token 就是"先填满 slot 16..31，再要新页 2（slot 32..47�
 **"`free` 释放的是这些 slot"**。它释放的是这些 slot **所在的整页**：放开一个页中间的几个
 slot，整页都会回到空闲表。
 
-**"分配器知道哪个页属于哪个请求"**。不知道；归属只在请求表与树里。
-
-**"`lock_ref` 是分配器的引用计数"**。它是树节点的引用计数，分配器完全不知道它的存在；它只
-间接保护 slot——通过阻止 `evict` 释放那段。
+**"分配器知道哪页属于谁 / `lock_ref` 是它的计数"**。都不知道：归属只在请求表与树里，`lock_ref`
+是树节点的计数；它只间接保护 slot——通过阻止 `evict` 释放那段。
 
 ## 自测
 
@@ -886,9 +877,9 @@ slot，整页都会回到空闲表。
 <details>
 <summary>答案</summary>
 
-因为 `free_pages = arange(1, num_pages+1)` 且 `num_pages = size // page_size`，可分配的最大页号是
-`num_pages`，它覆盖到 slot `(num_pages+1)*page_size - 1 = size + page_size - 1`。只分配 `size` 行
-时，最后一个页的后半段写入会越界——这个错误通常表现为"偶发非法地址"或"最后一页 KV 被污染"。
+因为 `free_pages = arange(1, num_pages+1)` 且 `num_pages = size // page_size`，可分配的最大页号
+`num_pages` 覆盖到 slot `size + page_size - 1`。只分配 `size` 行时最后一页会越界——通常表现为
+"偶发非法地址"或"最后一页 KV 被污染"。
 </details>
 
 **3.** `PagedTokenToKVPoolAllocator.free` 用 `torch.unique(free_index // page_size)`，而
@@ -898,9 +889,8 @@ slot，整页都会回到空闲表。
 <summary>答案</summary>
 
 `free` 取"所有被触碰到的页"去重后整页释放，允许任意 slot 集合；`free_segment` 假定"页对齐起点 +
-连续段"，于是每页的代表元素正好是 `free_index[::ps]`，一次跨步索引就得到页号，省掉 `unique`
-（CUDA 上是一次排序 + 同步，HIP 上首次调用还要 JIT）。后者是前者的快速路径，代价是必须满足页对
-齐与连续性。
+连续段"，于是每页代表元素正好是 `free_index[::ps]`，一次跨步索引得到页号，省掉 `unique`（CUDA 上
+是一次排序 + 同步）。后者是前者的快速路径，代价是必须页对齐且连续。
 </details>
 
 **4.** `release_kv_cache` 为什么从 `req.kv.cache_protected_len` 而不是 0 开始释放？
@@ -913,7 +903,8 @@ slot，整页都会回到空闲表。
 被分给两个请求。
 </details>
 
-**5.** `mem_fraction_static` 从 0.85 调到 0.90，KV 容量会怎么变？风险是什么？
+**5.** `mem_fraction_static` 从 0.85 调到 0.90，KV 容量会怎么变？风险是什么？（沿用 §3.2 的
+128 KiB/token。）
 
 <details>
 <summary>答案</summary>
@@ -924,7 +915,18 @@ KV 预算增加约 `0.05 × 整卡容量`（80 GiB 卡约 4 GiB，即约 32 768 
 时直接抛错并建议新值的原因。
 </details>
 
-**6.** `lock_ref` 与分配器是什么关系？为什么说"树里还有"不等于"池里还空着"？
+**6.** 某请求的 `out_cache_loc` 里有个 slot = 24，层 0 的 K 在显存里的偏移是多少？（取 §3.2 的
+`H=8`、`D=128`、bf16。）
+
+<details>
+<summary>答案</summary>
+
+K 的行内偏移 = `slot × H × D × itemsize = 24 × 8 × 128 × 2 B = 49 152 B = 48 KiB`。这是"层 0 的 K
+缓冲内部"的偏移；V 缓冲另算一份（同值但不同基址），层 `l` 要再加该层自己的基址——所以一个 token
+的 KV 不是一段连续内存，而是 `layer_num` 段。
+</details>
+
+**7.** `lock_ref` 与分配器是什么关系？为什么说"树里还有"不等于"池里还空着"？
 
 <details>
 <summary>答案</summary>

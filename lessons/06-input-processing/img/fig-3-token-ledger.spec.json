@@ -1,25 +1,24 @@
 {
   "type": "tree",
   "title": "图 6-3 算例：3 条 message + 1 张图的 token 账本",
-  "subtitle": "一个 <image> 占位符被展开成 256 个 image token；max_new_tokens 再由上下文预算截断",
-  "width": 1180,
+  "subtitle": "一个 <image> 占位符展开成 256 个 image token；max_new_tokens 由上下文预算截断",
+  "width": 1400,
+  "rowHeight": 104,
   "root": {
-    "label": "请求",
-    "sub": "context_len=32768",
+    "label": "请求（context=32768）",
     "kind": "accent",
     "children": [
-      {"label": "prompt = 283 tok", "sub": "input_ids 长度", "kind": "green", "children": [
-        {"label": "system = 12", "sub": "含 <|im_start|> 与换行", "edge": "hit"},
-        {"label": "user 文本 = 10", "sub": "中文 6 字 ≈ 6 tok + 4 标记", "edge": "hit"},
-        {"label": "image 块 = 258", "sub": "<vision_start> + 256 + <vision_end>", "kind": "purple", "children": [
-          {"label": "1 × <|image_pad|>", "sub": "渲染后的占位符", "edge": "miss"},
-          {"label": "256 × image token", "sub": "448×448 → 16×16 网格", "edge": "hit"}
+      {"label": "prompt=292", "kind": "green", "children": [
+        {"label": "system=9", "edge": "hit"},
+        {"label": "user1=11", "edge": "hit"},
+        {"label": "user2=269", "edge": "hit", "children": [
+          {"label": "vision=258", "edge": "hit"},
+          {"label": "文本+标记=11", "edge": "hit"}
         ]},
-        {"label": "assistant 头 = 3", "sub": "add_generation_prompt", "edge": "hit"}
+        {"label": "assistant头=3", "edge": "hit"}
       ]},
-      {"label": "预算 = 32768 - 283", "sub": "max_req_len - input_token_num", "kind": "yellow", "children": [
-        {"label": "max_new_tokens=32485", "sub": "请求 33000 → 截断", "edge": "miss"},
-        {"label": "reserved = 0", "sub": "非 EAGLE 算法", "edge": "hit"}
+      {"label": "预算=32768-292=32476", "kind": "yellow", "children": [
+        {"label": "33000 → 截为 32476", "edge": "miss"}
       ]}
     ]
   }

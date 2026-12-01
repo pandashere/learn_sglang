@@ -1,8 +1,8 @@
 {
   "type": "tree",
   "title": "Radix tree：公共前缀只存一份 KV",
-  "subtitle": "value 存该段每个 token 的 KV slot 号（v[a:b]）；绿色边＝命中路径",
-  "width": 580,
+  "subtitle": "sub 里的 v[a:b] = 该段占的 slot 区间，长度即 token 数；绿边命中，黄节点 lock_ref>0，橙边未命中",
+  "width": 880,
   "rowHeight": 104,
   "root": {
     "label": "root",
@@ -11,37 +11,67 @@
     "children": [
       {
         "label": "\"SYS: You are\"",
-        "sub": "5 tok · v[1:6]",
+        "sub": "v[1:6]",
         "kind": "green",
         "edge": "hit",
         "edge_label": "match 5",
         "children": [
           {
             "label": "\" a tutor.\"",
-            "sub": "3 tok · v[6:9] lr=1",
+            "sub": "v[6:9]",
             "kind": "yellow",
             "edge": "hit",
             "edge_label": "match 3",
             "children": [
               {
                 "label": "\"Q: KV?\"",
-                "sub": "3 tok · v[9:12]",
+                "sub": "v[9:12]",
                 "kind": "green",
                 "edge": "hit",
                 "edge_label": "match 3"
+              },
+              {
+                "label": "\"Q: pool?\"",
+                "sub": "v[12:15]",
+                "kind": "default",
+                "edge": "miss",
+                "edge_label": "新分支"
               }
             ]
           },
           {
             "label": "\" a poet.\"",
-            "sub": "3 tok · v[6:9]",
+            "sub": "v[15:18]",
             "kind": "default",
             "edge": "hit",
             "edge_label": "match 3",
             "children": [
               {
                 "label": "\"Q: haiku\"",
-                "sub": "3 tok · v[12:15]",
+                "sub": "v[18:21]",
+                "kind": "green",
+                "edge": "hit",
+                "edge_label": "match 3"
+              },
+              {
+                "label": "\"Q: sonnet\"",
+                "sub": "v[21:24]",
+                "kind": "default",
+                "edge": "miss",
+                "edge_label": "新分支"
+              }
+            ]
+          },
+          {
+            "label": "\" a coder.\"",
+            "sub": "v[24:27]",
+            "kind": "default",
+            "edge": "miss",
+            "edge_label": "新分支",
+            "children": [
+              {
+                "label": "\"Q: LSP?\"",
+                "sub": "v[27:30]",
                 "kind": "default",
                 "edge": "miss",
                 "edge_label": "新分支"
@@ -52,10 +82,19 @@
       },
       {
         "label": "\"SYS: 你是\"",
-        "sub": "4 tok · v[15:19]",
+        "sub": "v[30:34]",
         "kind": "default",
         "edge": "miss",
-        "edge_label": "extra_key 不同"
+        "edge_label": "cache_salt 不同",
+        "children": [
+          {
+            "label": "\"Q: 你好\"",
+            "sub": "v[34:37]",
+            "kind": "default",
+            "edge": "miss",
+            "edge_label": "新分支"
+          }
+        ]
       }
     ]
   }

@@ -24,7 +24,7 @@ token 在验证失败后去了哪里；接受率、草稿长度与加速比之�
   并对给定参数算出数值。
 - 说出 `SpeculativeAlgorithm` 的取值与 `create_worker()` 的分派关系，指出
   EAGLE / STANDALONE / NGRAM / DFLASH 的草稿来源各是什么。
-- 完整复述一次 step 的 token/KV 账本：草稿 k 个、接受 m 个、bonus 1 个、
+- 完整复述一次 step 的 token/KV 账本：草稿 k 个、接受 m 个（含 1 个 bonus）、
   拒绝部分的 KV 槽如何被下一轮覆写。
 - 读懂 `adaptive_spec_params.py` 的 EMA 与阈值逻辑，说明它何时把 k 调大或
   调小。
@@ -96,7 +96,7 @@ worker 先申请 k 个草稿 KV 槽、跑草稿、把草稿树交给目标模型
 | `EAGLE` / `EAGLE3` | `EAGLEWorkerV2` | 目标 hidden states + 草稿头，多步自回归 | 复用 target 的 embedding / lm_head |
 | `STANDALONE` | `StandaloneWorkerV2` | 独立草稿模型（自己的权重） | 不共享 embedding / lm_head |
 | `NGRAM` | `NGRAMWorker` | 请求上下文在 n-gram trie 里查后继 | 无草稿模型、无草稿 KV |
-| `DFLASH` | `DFlashWorkerV2` | 草稿模型一次产出一个 block，selector 选路径 | 线性验证，`topk=1` |
+| `DFLASH` | `DFlashWorkerV2` | 一次 forward 出 block hidden → 逐位置候选 → 沿 lattice 选一条链 | 线性验证，`topk=1` |
 | `DSPARK` / `DFLY` / `UNO` | 各自 `*_worker_v2` | 变体 | 本章只在边界处提及 |
 | `FROZEN_KV_MTP` | `FrozenKVMTPWorkerV2` | 冻结的 MTP 层 | EAGLE 家族 |
 | `NONE` | 无 | 普通 decode | 默认 |
@@ -191,10 +191,10 @@ class ForwardMode(IntEnum):
         )
 ```
 
-关键点：`TARGET_VERIFY` 被归入 `is_extend()`。验证本质上是"对 k 个 token
-做一次定长 prefill"：每个 token 都要写 KV、都要算 attention，只是 mask 不是
-因果的、而是一棵树的祖先关系。因此它复用 extend 的 kernel 与 CUDA Graph
-形状，而不是 decode 的逐 token kernel。`is_cuda_graph()` 也把
+关键点：`TARGET_VERIFY` 被归入 `is_extend()`。验证在**形状上**相当于一次
+定长 prefill（batch 固定 k 行）：每个 token 都要写 KV、都要算 attention；
+但 attention mask 是树的祖先关系，不是因果掩码。因此它复用 extend 的 kernel
+与 CUDA Graph 形状，而不是 decode 的逐 token kernel。`is_cuda_graph()` 也把
 `TARGET_VERIFY` 算在内（`python/sglang/srt/model_executor/forward_mode.py:92-98`），所以验证批可以整图 replay。
 
 ### 2.5 `ReqKvInfo`：两个长度游标
@@ -264,8 +264,9 @@ EAGLE 家族走 `eagle_prepare_for_decode()`，它按 `get_decode_ahead()` 预�
 
 `alloc_for_spec_decode()` 做两件事：分配物理槽并写 `req_to_token` 行，然后
 `req.kv.allocate_spec_decode(nxt_kv_len)`（`python/sglang/srt/mem_cache/allocation.py:854-920`）。
-注意这一步发生在 scheduler 线程、forward 之前；它不产生任何"接受"语义，
-只是把 k 个位置占住，防止别的请求复用。
+这一步发生在 scheduler 线程、`forward_batch_generation()` 之前，属于
+`prepare_for_decode()` 的一部分；它不产生任何"接受"语义，只是把 k 个位置
+占住，防止别的请求复用。
 
 ### 3.2 第二步：worker 内部的 draft → verify → draft_extend
 
@@ -356,7 +357,11 @@ for i in range(self.speculative_num_steps):
     logits_output = self.draft_runner.forward(
         forward_batch
     ).logits_output
-    # …（NaN / Inf 检查；needs_draft_probs 与 topk==1 两个分支略）
+    # …（NaN / Inf 检查）
+    if needs_draft_probs:
+        # …（sample_draft_proposal 采样分支略）
+    elif self.topk == 1:
+        # …（链式 top-1 分支略）
     else:
         probs = renorm_draft_probs(
             logits_output.next_token_logits,
@@ -374,6 +379,31 @@ for i in range(self.speculative_num_steps):
 `score_list` / `token_list`，最后由 `organize_draft_results()` 压成
 `parent_list`、`top_scores_index`、`draft_tokens`。树的总节点数受
 `speculative_num_draft_tokens` 限制，而不是 `steps * topk` 无界增长。
+
+`python/sglang/srt/speculative/eagle_utils.py:254-283`（省略 OOB 检查与
+parent_list 拼接）：
+
+```python
+def organize_draft_results(
+    score_list: List[torch.Tensor],
+    token_list: List[torch.Tensor],
+    parents_list: List[torch.Tensor],
+    num_draft_token: int,
+):
+    # b, n, topk; n = 1 + (num_steps-1) * topk
+    score_list = torch.cat(score_list, dim=1).flatten(1)
+    # b, (topk + (num_steps-1) * topk)
+    ss_token_list = torch.cat(token_list, dim=1)
+    top_scores = torch.topk(score_list, num_draft_token - 1, dim=-1)
+    top_scores_index = top_scores.indices
+    top_scores_index = torch.sort(top_scores_index).values
+    draft_tokens = torch.gather(ss_token_list, index=top_scores_index, dim=1)
+```
+
+默认 `(steps=5, topk=4, draft_tokens=8)` 时，候选数是
+`1 + (5-1)*4 = 17`，`topk(score, 8-1)` 只保留分数最高的 7 个草稿节点，
+加上 1 个 bonus 正好 8 行验证。`topk` 只决定"候选有几个"，最终树宽由
+`draft_tokens` 的预算裁剪；所以 `steps*topk=20` 与 `k=8` 并不矛盾。
 
 EAGLE 的草稿模型不是从零训练的小模型：它复用目标模型的 embedding 与
 lm_head（`python/sglang/srt/speculative/eagle_worker_v2.py:414-429`、
@@ -466,9 +496,10 @@ else:
 EAGLE/EAGLE3，要求 `speculative_eagle_topk == 1`，且不能同时设置
 `--speculative-accept-threshold-*`。
 
-### 3.6 第六步：提交账本与 bonus token
+### 3.6 第六步：算出新序列长度与 bonus token
 
-验证结束后，`run_eagle_verify()` 先算 `new_seq_lens`，再算 bonus。
+验证结束后，`run_eagle_verify()` 先算 `new_seq_lens`，再算 bonus；真正写回 Req
+在下一步由调度器完成。
 
 `python/sglang/srt/speculative/eagle_worker_common.py:855-872`：
 
@@ -494,10 +525,12 @@ if clears_c128 and not batch.forward_mode.is_idle():
     )
 ```
 
-`accept_lens` 已经包含 bonus（文件里多次注明
-"`accept_lens` already includes the bonus token"），所以
-`new_seq_lens = seq_lens + accept_lens` 一行就把"接受 m 个"写进了序列长度。
-`bonus_tokens` 则是从 `predict[accept_index]` 里按每个请求的接受末端取出的
+记 `m := accept_lens`。它**已经包含 bonus**（文件里多次注明
+"`accept_lens` already includes the bonus token"，
+`python/sglang/srt/speculative/spec_utils.py:1042`），即
+`m = num_correct_drafts + 1`；所以 `new_seq_lens = seq_lens + m` 一行就把
+"接受 m 个（含 1 个 bonus）"写进了序列长度。`bonus_tokens` 则是从
+`predict[accept_index]` 里按每个请求的接受末端取出的
 那一个 token，作为下一轮 draft 的输入（`eagle_worker_common.py:884-895`）。
 如果走的是 topk>1 的树，`_finalize_accept_tree_path()` 还会把接受路径压到
 每个请求块的前部，方便下一步按链读取（`python/sglang/srt/speculative/eagle_worker_common.py:899-912`）。
@@ -550,17 +583,18 @@ for i, req in enumerate(batch.reqs):
 |---|---|---|---|
 | draft | 最多 `steps * topk` 个草稿节点 | 写草稿 KV | 草稿树 |
 | verify | `k = num_draft_tokens` 个节点 | 写目标 KV（全部 k 行） | k 行 logits |
-| accept | 每请求 m = `accept_lens` | — | m 个 token + bonus |
-| draft extend | 每请求 m | 写草稿 KV | 下一轮种子 |
-| commit | 每请求 m | 只推进 `kv_committed_len` | 序列长度 +m |
+| accept | 每请求 m = `accept_lens`（含 1 个 bonus） | — | m 个 token = m-1 个草稿 + 1 bonus |
+| draft extend | 每请求 m（含 bonus） | 写草稿 KV | 下一轮种子 |
+| commit | 每请求 m（含 bonus） | 只推进 `kv_committed_len` | 序列长度 +m |
 
 "目标 KV 写了 k 行，但只提交 m 行"是这套账本的核心：未提交的行还在池子里，
-但逻辑上不属于该请求，下一轮同位置会写新值。图 15-2 画出了树上的接受路径
-与被拒绝的分支。
+但逻辑上不属于该请求，下一轮同位置会写新值。取 k=8、m=3 时，槽位账本是：
+`[L, L+3)` 已提交，`[L+3, L+8)` 已写但未提交；`kv_allocated_len` 仍停在
+`L+8`，下一轮从 `L+3` 起写入并覆写这 5 个槽。图 15-2 画出了树上的接受路径与被拒绝的分支。
 
 ![图 15-2 草稿树与接受路径](img/fig-2-tree.svg)
 
-图 15-2 EAGLE 草稿树与接受路径（topk=2，两步）。
+图 15-2 EAGLE 草稿树与接受路径（topk=2，2 步，k=4，m=3）。
 
 ## 四、实现细节与设计取舍
 
@@ -575,7 +609,8 @@ E[D] = Σ_{i=1..k} α^i = α (1 - α^k) / (1 - α)
 ```
 
 目标模型在最后一个被接受位置之后一定还能多产出一个 bonus token（拒绝时
-也一样），所以每步吐出的 token 数是：
+也一样）。bonus 不是草稿：它由目标模型自己 argmax 或按目标分布采样得到，
+因此不引入偏差，只影响账本里的 +1。每步吐出的 token 数是：
 
 ```
 T(k, α) = E[D] + 1 = (1 - α^(k+1)) / (1 - α)
@@ -634,9 +669,9 @@ verify mask 里，`SpeculativeAlgorithm.has_draft_kv()` 对 NGRAM 返回 `False`
 （`python/sglang/srt/speculative/spec_info.py:180-184`），KV 预留也按这个
 分支算。
 
-**DFlash。** 草稿模型一次 forward 产出整个 block 的 hidden states，再由
+**DFlash。** 一次 forward 产出整个 block 的 hidden states，再由
 `candidate_selector` 在每个位置给出候选与分数，`sample_path()` 沿 lattice
-选出一条路径（`python/sglang/srt/speculative/dflash_worker_v2.py:1888-1935`）。
+选出一条链（`python/sglang/srt/speculative/dflash_worker_v2.py:1888-1935`）。
 DFlash 的验证是线性的（`DFlashVerifyInput.topk` 恒为 1），因为它的草稿不是
 树而是一条 block 链（`python/sglang/srt/speculative/dflash_info.py:24-33`）。
 
@@ -678,9 +713,11 @@ if not moved_down:
             break
 ```
 
-直觉：当前 k=5、候选 `[1,3,5,7]`，若 EMA 接受草稿数跌到 2.5 以下（
-`prev_step - 0.5 = 2.5`），就退到 k=3；若 EMA 涨过 `current_step - 0.5`，
-就升一档。`down_hysteresis` 默认 -0.25（bs=1），让下调更难触发、避免抖动。
+直觉：当前 k=5、候选 `[1,3,5,7]`，阈值是 `prev_step - 0.5` 再加
+`down_hysteresis`。bs=1 的默认 `down_hysteresis=-0.25`，所以 EMA 跌到
+2.25 以下（2.5 - 0.25）才退到 k=3；bs≥8 的配置 `down_hysteresis=0.0`，
+阈值才是 2.5。上调用 `current_step - 0.5 + up_hysteresis`，默认 0，
+涨过该值升一档；两侧都留半档死区，避免抖动。
 升档后如果实际接受变差，EMA 会回落，下一轮再降。这是"探测一步"的策略，
 不是 4.1 节公式的最优解——它只用接受长度一个信号，没有显式估计 c。
 
@@ -721,7 +758,9 @@ overlap 模式下，`on_publish` 让调度器在 draft_extend 还没结束时就
 token 等于这个样本就接受，否则用该样本作为 bonus 并停止。无论走哪条分支，
 最终吐出的 token 都是从 `p` 里采出来的，草稿只影响"试几个位置"，不影响
 分布。它的接受概率是 `p(draft_token)`，因此比拒绝采样低，但不需要草稿分布，
-能配合任意树宽。
+能配合任意树宽。数值上：草稿 token 处 p=0.2、q=0.5 时，target-only 只有
+0.2 的概率接受，拒绝采样是 `min(1, 0.2/0.5)=0.4`；若 p=0.6、q=0.3，则
+target-only 为 0.6、拒绝采样为 1。多花的 `draft_probs` 买的就是这段差值。
 
 **拒绝采样。** 对草稿 token `x`，以 `min(1, p(x)/q(x))` 接受；拒绝时从残差
 `max(p-q, 0)` 归一化后重采样。这是标准 speculative sampling，输出严格服从

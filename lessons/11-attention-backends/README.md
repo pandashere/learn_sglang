@@ -12,8 +12,8 @@ Blackwell 的 trtllm-gen、AMD 的 aiter、NPU 的 torch_npu）、以及调度�
 可审计的决策链，而不是一句 `if flashinfer available: use flashinfer`。
 
 这一章分两半。前半（§二—§四）讲**后端**：字符串怎么定、实例怎么建、接口长什么样、
-主流实现差在哪。后半（§五—§六）讲**算子层**：`python/sglang/kernels/` 如何把 JIT
-与 AOT 两条编译路径统一成"一个 op、多个 backend"，以及采样为什么也走这套。
+主流实现差在哪。后半：§五 讲**算子层** `python/sglang/kernels/`——如何把 JIT 与 AOT
+两条编译路径统一成"一个 op、多个 backend"；§六 用它解释采样，以及本章与第 12 章的分工。
 
 和第 10 章的分工：第 10 章只关心"这次 forward 走哪条执行体"，把 attention 当黑盒；
 这一章只看盒子里，但**不看** KV 池怎么布局（第 9 章）和采样顺序的语义（第 12 章）。
@@ -95,7 +95,8 @@ attention 在 SGLang 里被切成两层，边界很清楚：
 
 图 11-1 是本章的地图：字符串在两处被定下来——启动期在 `arg_groups/` 里按硬件与
 架构选默认值并叠加 page_size / dtype 约束；runner 期在 `model_runner_components/`
-里把字符串查表成实例，必要时套 hybrid 或 TBO 包装。
+里把字符串查表成实例，必要时套 hybrid（prefill/decode 双后端）或 **TBO**
+（two-batch overlap，两批重叠，见第 7 章）包装。
 
 ## 二、后端的注册与选择
 
@@ -116,7 +117,8 @@ def register_attention_backend(name):
     return decorator
 ```
 
-整个文件（662 行）就是这个字典的填充过程：`flashinfer`、`fa3`、`fa4`、`triton`、
+整个文件（662 行）主体就是这个字典的填充过程（另有 `attn_backend_wrapper`、
+`register_oot_linear_attention_backend` 等非注册逻辑）：`flashinfer`、`fa3`、`fa4`、`triton`、
 `trtllm_mha`、`trtllm_mla`、`flashinfer_mla`、`cutedsl_mla`、`aiter`、`ascend`、
 `torch_native`…每个工厂都签同一个契约：`f(runner) -> AttentionBackend`。
 
@@ -152,7 +154,7 @@ MLA 建 `FlashInferMLAAttnBackend`——所以"用哪个后端"其实是"名字 
 
 ### 2.2 默认选择：一棵带注释的决策树
 
-名字没显式指定时走 `get_default_attn_backend`。它只有六十来行，但每条分支都有
+名字没显式指定时走 `get_default_attn_backend`（`381-467`，八十来行），每条分支都有
 理由，docstring 本身就是决策表：
 
 ```python
@@ -175,6 +177,10 @@ def get_default_attn_backend(server_args: Any, use_mla_backend: bool, model_conf
         2.3 Otherwise, we will use triton backend.
     """
 ```
+
+判据函数是 `is_no_spec_infer_or_topk_one`（`python/sglang/srt/arg_groups/model_override_base.py:498-504`）：
+只在"没有 EAGLE topk"或"topk=1 且 page_size=1"时返回真。所以 **topk>1 的投机解码会
+让 Hopper 与 SM100 两条分支同时失效**，落到后面的 flashinfer/triton。
 
 MHA 分支的代码把四个真正的自变量摆在了台面上：
 
@@ -238,8 +244,9 @@ head_dim 的核 → `trtllm_mha`；否则 `fa4`，再否则 `triton`。
 |---|---|---|---|
 | Hopper（CUDA ≥ 12.3） | MHA | 无投机或 topk=1 | `fa3` |
 | Hopper | MHA | 投机 topk>1 或 page_size>1 | 落到 `flashinfer` / `triton` |
-| SM100/SM103 | MHA | K/V 对称且 trtllm-gen 支持该 head_dim | `trtllm_mha` |
-| SM100 | MHA | K/V 不对称，或 head_dim 无核 | `fa4` / `triton` |
+| SM100/SM103 | MHA | 无投机（或 topk=1 且 page_size=1）、K/V 对称、trtllm-gen 有该 head_dim | `trtllm_mha` |
+| SM100 | MHA | 同上但 K/V 不对称或 head_dim 无核 | `fa4` / `triton` |
+| **SM100 / Hopper** | **MHA** | **投机 topk>1，或 page_size>1**（`is_no_spec_infer_or_topk_one` 为假，整段 Hopper/SM100 分支被跳过） | `flashinfer`（有 flashinfer、无 sink、head_dim 合格）否则 `triton` |
 | 其他 CUDA | MHA | 有 flashinfer、无 attention sink、head_dim 合格 | `flashinfer` |
 | 其他 CUDA | MHA | 上述任一不满足 | `triton` |
 | HIP | MHA | — | `aiter` |
@@ -277,8 +284,9 @@ head_dim 的核 → `trtllm_mha`；否则 `fa4`，再否则 `triton`。
 
 同一个函数后面还有 `cutedsl_mla`（32/64）与 `trtllm_mha`（16/32/64/128）；
 `fa4` 在**非 MLA + SM100 + 非 EAGLE topk>1** 时被强制成 `page_size=128`
-（`python/sglang/srt/arg_groups/overrides.py:1568-1594`）。也就是说：**page_size 不是纯用户参数，它被后端反向
-决定**——写 `--page-size 8` 却选了 `trtllm_mla`，最终生效 64，只有一行 warning。
+（`python/sglang/srt/arg_groups/overrides.py:1568-1583`）；唯一例外是 DiffusionGemma，
+它返回 `page_size=1`。也就是说：**page_size 不是纯用户参数，它被后端反向决定**——
+写 `--page-size 8` 却选了 `trtllm_mla`，最终生效 64，只有一行 warning。
 
 dtype 与平台则用硬拦截：
 
@@ -318,7 +326,9 @@ dtype 与平台则用硬拦截：
 ```
 
 所以"选后端"其实是**一对**字符串：`(prefill_attention_backend, decode_attention_backend)`。
-写 `cutedsl_mla` 时，实际生效的是 `(trtllm_mla, cutedsl_mla)`。
+真正补默认值的是函数末尾那两行（`python/sglang/srt/arg_groups/overrides.py:1544-1545`）：
+`if view.prefill_attention_backend is None: return {"prefill_attention_backend": "trtllm_mla"}`。
+于是写 `cutedsl_mla` 时，实际生效的是 `(trtllm_mla, cutedsl_mla)`。
 
 ### 2.5 runner 期：字符串 → 实例
 
@@ -542,7 +552,8 @@ FlashAttention 又是另一种风格：varlen 的 `cu_seqlens_q/k` 与 `page_tab
 
 这张表要读出"为什么不能只留一个"：
 
-1. **FlashInfer 覆盖面最广，但不支持 attention sink**，也不支持某些 head_dim。
+1. **FlashInfer 覆盖面最广，但不支持 attention sink**（
+   `python/sglang/srt/arg_groups/model_override_base.py:437-438`），也不支持某些 head_dim。
    模型带 sink 时 MHA 路径必须退回 Triton。
 2. **FA3 在 Hopper 最快，但 topk>1 的投机解码会改 page_size**，它接不住。
    "最快的核"与"最通用的核"必须共存。
@@ -565,8 +576,8 @@ FlashAttention 又是另一种风格：varlen 的 `cu_seqlens_q/k` 与 `page_tab
 
 | 路径 | 作用 |
 |---|---|
-| `spec.py` | `KernelSpec` / `KernelBackend` / `CapabilityRequirement` / `PlatformInfo` |
-| `registry.py` | 进程级 `KernelRegistry`，只存元数据 |
+| `spec.py` | `KernelSpec` / `KernelBackend`（`python/sglang/kernels/spec.py:37-52`） |
+| `registry.py` | 进程级 `KernelRegistry`，只存元数据（`python/sglang/kernels/registry.py:17-42`） |
 | `selector.py` | 按设备能力过滤 + 解析成可调用对象（带缓存） |
 | `fused_op.py` | `BaseFusedOp`：一个 op 多个 `forward_<backend>` |
 | `ops/<group>/` | 按算子组分目录（`attention`、`sampling`、`gemm`、`moe`…） |
@@ -676,13 +687,20 @@ def argmax(logits: torch.Tensor) -> torch.Tensor:
 **具体的**（只对 fp32、连续 stride、vocab≥4096 且 rows 在给定范围时用 NPU 核），
 不是"有 NPU 就用"。
 
+**这行条件本身可疑，值得在源码里跟进**：`logits.is_cuda` 是 torch 的属性，在
+`torch_npu` 的张量上为 `False`，而 `PlatformInfo.detect().device_type` 才是 `"npu"`
+（`python/sglang/kernels/spec.py:78`）。两者同时成立的字面含义是"NPU 张量且 is_cuda"，
+按 torch 语义不可达——也就是说这个 NPU 分支可能从未被走到，NPU 上实际由后面的
+JIT/兜底路径处理。这里按"源码原样 + 标注可疑"处理，不当成正常入口讲。
+
 另一类 op 用 `BaseFusedOp` 组织：一个类里每个 backend 一个 `forward_*`，并强制
 一个纯 torch 的 `forward_native` 作为数值参考。第 10 章用到的 `clamp_position`
 就是这种（`python/sglang/kernels/ops/attention/clamp_position.py:39-52`）：
 `priority = (KernelBackend.JIT, KernelBackend.TORCH)`、`forward_native` 是
 `torch.clamp(seq_lens - 1, min=0)`、`forward_jit` 调 JIT 版。注意 `priority` 在这里
 是允许的——`BaseFusedOp` 是"多后端择优"，和 `select_kernel` 的"硬过滤"是两套
-机制，`python/sglang/kernels/fused_op.py` 的 docstring 明确区分二者。
+机制，`python/sglang/kernels/fused_op.py:362-380` 定义 `priority`、`:545` 按它逐个尝试
+后端，docstring（`:23-34`）明确区分二者。
 
 ### 5.5 plugin kernels：把整个 forward 换掉
 
@@ -781,17 +799,25 @@ experimental and unstable（`python/sglang/srt/model_executor/model_runner_compo
 方没指定"两种情况下抛不同的 `ValueError`，消息里带上已注册的 backend 列表。这比
 默默挑一个更容易在生产里定位问题。
 
+**怎么确认最终选了谁。** 说实话：**单后端路径不打日志**（只有 hybrid、OOT 线性注意力、
+draft override 三处有 `logger.info`）。可用的三个办法：① 在进程里读
+`model_runner.prefill_attention_backend_str` / `decode_attention_backend_str`
+（`python/sglang/srt/model_executor/model_runner.py:1255-1256`）或直接看
+`model_runner.attn_backend` 的类名；② 看启动日志里有没有"page_size 被改成 64/128"这类
+warning——有就说明后端触发过约束覆盖；③ 用 `--attention-backend` 显式钉死，避免
+默认策略随硬件/版本漂移。
+
 ## 源码坐标
 
 | 文件 | 规模 | 内容 |
 |---|---|---|
 | `python/sglang/srt/layers/attention/attention_registry.py` | 662 行 | 约 30 个后端工厂与 `ATTENTION_BACKENDS` |
 | `python/sglang/srt/layers/attention/base_attn_backend.py` | 492 行 | `AttentionBackend` ABC：metadata 契约与 forward 分派 |
-| `python/sglang/srt/layers/attention/flashinfer_backend.py` | 3,000+ 行 | FlashInfer MHA：wrapper 与 indices updater |
-| `python/sglang/srt/layers/attention/flashattention_backend.py` | 3,900+ 行 | FA3/FA4：varlen、page table、scheduler metadata |
-| `python/sglang/srt/layers/attention/triton_backend.py` | 3,100+ 行 | Triton decode/extend：split-KV、lean attention |
-| `python/sglang/srt/layers/attention/flashinfer_mla_backend.py` | 1,400+ 行 | MLA 版 FlashInfer |
-| `python/sglang/srt/layers/attention/trtllm_mha_backend.py` | 2,300+ 行 | TRT-LLM MHA（继承 FlashInfer 后端） |
+| `python/sglang/srt/layers/attention/flashinfer_backend.py` | 3,044 行 | FlashInfer MHA：wrapper 与 indices updater |
+| `python/sglang/srt/layers/attention/flashattention_backend.py` | 4,011 行 | FA3/FA4：varlen、page table、scheduler metadata |
+| `python/sglang/srt/layers/attention/triton_backend.py` | 3,196 行 | Triton decode/extend：split-KV、lean attention |
+| `python/sglang/srt/layers/attention/flashinfer_mla_backend.py` | 1,515 行 | MLA 版 FlashInfer |
+| `python/sglang/srt/layers/attention/trtllm_mha_backend.py` | 2,360 行 | TRT-LLM MHA（继承 FlashInfer 后端） |
 | `python/sglang/srt/arg_groups/model_override_base.py` | 500+ 行 | `get_default_attn_backend` 与 head_dim 判据 |
 | `python/sglang/srt/arg_groups/overrides.py` | 1,600+ 行 | page_size / dtype / 平台约束的覆盖链 |
 | `python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py` | 284 行 | 字符串解析、hybrid 组合、查表构造 |
@@ -837,6 +863,7 @@ MLA 模型下建 `FlashInferMLAAttnBackend`，MHA 下建 `FlashInferAttnBackend`
 
 1. 说出"选 attention 后端"的四个环节，以及每环的落点文件。
 2. H100（CUDA 12.3）上跑 Llama3、开了 EAGLE topk=8，默认后端是什么？为什么不是 FA3？
+   B200 上同样配置呢？
 3. B200 上跑一个 K/V head_dim 不对称的 MHA 模型，为什么默认是 `fa4` 而不是 `trtllm_mha`？
 4. `cutedsl_mla` 为什么必须和别的后端配对出现？在哪一行被强制配对？
 5. metadata 为什么拆成 `out_graph` / `in_graph` 两半？各举一个只能放在其中一半的操作。
@@ -855,9 +882,10 @@ MLA 模型下建 `FlashInferMLAAttnBackend`，MHA 下建 `FlashInferAttnBackend`
    ④ 查表构造（同文件 281 行）+ `ATTENTION_BACKENDS`
    （`python/sglang/srt/layers/attention/attention_registry.py:44`）。
 
-2. 落到 FlashInfer 或 Triton，而不是 FA3。Hopper 分支带条件
-   `is_no_spec_infer_or_topk_one(...)`：EAGLE topk>1 会让 page_size>1，FA3 的默认
-   路径不再适用（docstring 的 1.1 条）。
+2. 都落到 FlashInfer 或 Triton，而不是 FA3/trtllm_mha。Hopper 与 SM100 两条分支都带
+   条件 `is_no_spec_infer_or_topk_one(...)`：EAGLE topk>1 让它为假（要求 topk=1 且
+   page_size=1），整段分支被跳过。之后是否 `flashinfer` 还要看三条：有 flashinfer、
+   无 attention sink、`flashinfer_fa2_serves_head_dims` 为真；否则 `triton`。
 
 3. 因为 `_sm100_mha_backend` 第一行就判 `has_asymmetric_kv`：trtllm_mha 要求 K/V
    行宽相等，FA4 能把 `v_head_dim` 带过去（`python/sglang/srt/arg_groups/model_override_base.py:346-352`）。

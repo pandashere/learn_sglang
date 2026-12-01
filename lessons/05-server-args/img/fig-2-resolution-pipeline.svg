@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="732" viewBox="0 0 1240 732" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="794" viewBox="0 0 1240 794" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif">
 <title>图 5-2 一次启动里参数的解析与发布（动画）</title>
-<rect x="0" y="0" width="1240" height="732" rx="12" fill="#0e1118"/>
+<rect x="0" y="0" width="1240" height="794" rx="12" fill="#0e1118"/>
 <defs>
 <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff7a3c"/></marker>
 <marker id="arrow-dim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#97a3b4"/></marker>
@@ -9,51 +9,54 @@
 <text x="28" y="40" font-size="20" font-weight="650" fill="#e4e9f1">图 5-2 一次启动里参数的解析与发布（动画）</text>
 <text x="28" y="64" font-size="12.5" fill="#97a3b4">prepare_server_args → resolve_once → run_resolution_pipeline → publish → 三个进程各自 read</text>
 <line x1="28" y1="78" x2="1212" y2="78" stroke="#2a3548" stroke-width="1"/>
-<line x1="131.625" y1="158" x2="131.625" y2="692" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
-<line x1="375.8125" y1="158" x2="375.8125" y2="692" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
-<line x1="620.0" y1="158" x2="620.0" y2="692" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
-<line x1="864.1875" y1="158" x2="864.1875" y2="692" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
-<line x1="1108.375" y1="158" x2="1108.375" y2="692" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
-<rect x="70.375" y="96" width="122.5" height="54" rx="9" fill="#0f2233" stroke="#58a6ff" stroke-width="1.2"/><text x="131.625" y="117.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#9ecbff" text-anchor="middle" dominant-baseline="central">shell / Engine</text><text x="131.625" y="133.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle" dominant-baseline="central">argv / kwargs</text>
+<line x1="131.625" y1="158" x2="131.625" y2="754" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="375.8125" y1="158" x2="375.8125" y2="754" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="620.0" y1="158" x2="620.0" y2="754" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="864.1875" y1="158" x2="864.1875" y2="754" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="1108.375" y1="158" x2="1108.375" y2="754" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<rect x="48.75" y="96" width="165.75" height="54" rx="9" fill="#0f2233" stroke="#58a6ff" stroke-width="1.2"/><text x="131.625" y="117.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#9ecbff" text-anchor="middle" dominant-baseline="central">入口（argv / kwargs）</text><text x="131.625" y="133.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle" dominant-baseline="central">CLI 或 Engine</text>
 <rect x="323.8125" y="96" width="104" height="54" rx="9" fill="#141924" stroke="#2a3548" stroke-width="1.2"/><text x="375.8125" y="117.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">ServerArgs</text><text x="375.8125" y="133.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle" dominant-baseline="central">raw record</text>
 <rect x="541.875" y="96" width="156.25" height="54" rx="9" fill="#221530" stroke="#bc8cff" stroke-width="1.2"/><text x="620.0" y="117.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#ddb6ff" text-anchor="middle" dominant-baseline="central">resolution pipeline</text><text x="620.0" y="133.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle" dominant-baseline="central">arg_groups/*_hook.py</text>
 <rect x="799.5625" y="96" width="129.25" height="54" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="864.1875" y="117.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">runtime_context</text><text x="864.1875" y="133.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle" dominant-baseline="central">publish / bags</text>
 <rect x="1016.75" y="96" width="183.25" height="54" rx="9" fill="#2a2410" stroke="#d29922" stroke-width="1.2"/><text x="1108.375" y="117.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#f0d477" text-anchor="middle" dominant-baseline="central">TM · Scheduler · Runner</text><text x="1108.375" y="133.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle" dominant-baseline="central">构造实参</text>
 <line x1="139.625" y1="182" x2="367.8125" y2="182" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
 <rect x="163.98874999999992" y="157" width="179.46000000000012" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="253.71875" y="166.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">argparse → from_cli_args()</text>
-<line x1="139.625" y1="182" x2="367.8125" y2="182" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="8.80s" begin="0.0s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="139.625" y="203" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">server_args.py:758-807</text>
+<line x1="139.625" y1="182" x2="367.8125" y2="182" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="0.0s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="139.625" y="202" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">server_args.py:758-807</text>
 <path d="M375.8125,236 C431.8125,218 431.8125,262 375.8125,250" fill="none" stroke="#ff7a3c" stroke-width="1.6" marker-end="url(#arrow)" opacity="0.9"/>
-<text x="439.8125" y="240" font-size="11.5" fill="#e4e9f1">保存 _raw_input</text>
-<text x="383.8125" y="265" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">pipeline.py:38-42</text>
+<text x="439.8125" y="240" font-size="11.5" fill="#e4e9f1" text-anchor="start">保存 _raw_input</text>
+<text x="383.8125" y="264" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">pipeline.py:38-42</text>
 <line x1="383.8125" y1="306" x2="612.0" y2="306" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
 <rect x="445.43625" y="281" width="104.94000000000003" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="497.90625" y="290.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">resolve_once()</text>
-<line x1="383.8125" y1="306" x2="612.0" y2="306" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="8.80s" begin="1.8s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="383.8125" y="327" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">server_args.py:266-273</text>
+<line x1="383.8125" y1="306" x2="612.0" y2="306" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="1.8s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="383.8125" y="326" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">server_args.py:266-273</text>
 <path d="M620.0,360 C676.0,342 676.0,386 620.0,374" fill="none" stroke="#ff7a3c" stroke-width="1.6" marker-end="url(#arrow)" opacity="0.9"/>
-<text x="684.0" y="364" font-size="11.5" fill="#e4e9f1">run_hook × 40+</text>
-<text x="628.0" y="389" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">按依赖顺序，注释写理由</text>
+<text x="684.0" y="364" font-size="11.5" fill="#e4e9f1" text-anchor="start">run_hook × 40+</text>
+<text x="628.0" y="388" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">按依赖顺序，注释写理由</text>
 <line x1="612.0" y1="430" x2="383.8125" y2="430" stroke="#97a3b4" stroke-width="1.6" opacity="0.9" stroke-dasharray="6 5" marker-end="url(#arrow-dim)"/>
 <rect x="426.80625" y="405" width="142.20000000000007" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="497.90625" y="414.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">declare_resolution()</text>
-<line x1="612.0" y1="430" x2="383.8125" y2="430" stroke="#97a3b4" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="8.80s" begin="3.6s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="628.0" y="451" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">写进 _resolved_overrides，不改输入</text>
-<line x1="383.8125" y1="492" x2="856.1875" y2="492" stroke="#3fb950" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="558.2149999999999" y="467" width="123.57000000000005" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="620.0" y="476.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">publish(role=...)</text>
-<line x1="383.8125" y1="492" x2="856.1875" y2="492" stroke="#3fb950" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="8.80s" begin="4.5s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="383.8125" y="513" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">engine.py:1243 / scheduler.py:7533</text>
-<line x1="872.1875" y1="554" x2="1100.375" y2="554" stroke="#3fb950" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="881.0262499999999" y="529" width="210.51000000000016" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="986.28125" y="538.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">get_schedule() / get_parallel()</text>
-<line x1="872.1875" y1="554" x2="1100.375" y2="554" stroke="#3fb950" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="8.80s" begin="5.4s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="872.1875" y="575" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">namespace bag</text>
-<line x1="383.8125" y1="616" x2="1100.375" y2="616" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" stroke-dasharray="6 5" marker-end="url(#arrow)"/>
-<rect x="661.33375" y="591" width="161.52" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="742.09375" y="600.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">server_args 作为构造实参</text>
-<line x1="383.8125" y1="616" x2="1100.375" y2="616" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="8.80s" begin="6.3s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="383.8125" y="637" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">mp.Process(...) 序列化后传入</text>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="8.80s" begin="0.0s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M139.625,182 L367.8125,182"/></circle>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="8.80s" begin="1.8s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M383.8125,306 L612.0,306"/></circle>
-<circle r="4.5" fill="#97a3b4" opacity="0.95"><animateMotion dur="8.80s" begin="3.6s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M612.0,430 L383.8125,430"/></circle>
-<circle r="4.5" fill="#3fb950" opacity="0.95"><animateMotion dur="8.80s" begin="4.5s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M383.8125,492 L856.1875,492"/></circle>
-<circle r="4.5" fill="#3fb950" opacity="0.95"><animateMotion dur="8.80s" begin="5.4s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M872.1875,554 L1100.375,554"/></circle>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="8.80s" begin="6.3s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M383.8125,616 L1100.375,616"/></circle>
-<text x="40" y="716" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">每一段箭头就是一次真实的跨组件调用；圆点沿箭头移动 = 数据包。（动画每 8.8s 循环一次）</text>
+<line x1="612.0" y1="430" x2="383.8125" y2="430" stroke="#97a3b4" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="3.6s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="383.8125" y="450" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">写进 _resolved_overrides，不改输入</text>
+<path d="M375.8125,484 C431.8125,466 431.8125,510 375.8125,498" fill="none" stroke="#ff7a3c" stroke-width="1.6" marker-end="url(#arrow)" opacity="0.9"/>
+<text x="439.8125" y="488" font-size="11.5" fill="#e4e9f1" text-anchor="start">check_server_args()</text>
+<text x="383.8125" y="512" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">engine.py:1214：解析后、发布前</text>
+<line x1="383.8125" y1="554" x2="856.1875" y2="554" stroke="#3fb950" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="558.2149999999999" y="529" width="123.57000000000005" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="620.0" y="538.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">publish(role=...)</text>
+<line x1="383.8125" y1="554" x2="856.1875" y2="554" stroke="#3fb950" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="5.4s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="383.8125" y="574" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">engine.py:1224 / scheduler.py:7533</text>
+<line x1="872.1875" y1="616" x2="1100.375" y2="616" stroke="#3fb950" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="881.0262499999999" y="591" width="210.51000000000016" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="986.28125" y="600.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">get_schedule() / get_parallel()</text>
+<line x1="872.1875" y1="616" x2="1100.375" y2="616" stroke="#3fb950" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="6.3s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="872.1875" y="636" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">namespace bag</text>
+<line x1="383.8125" y1="678" x2="1100.375" y2="678" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" stroke-dasharray="6 5" marker-end="url(#arrow)"/>
+<rect x="661.33375" y="653" width="161.52" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="742.09375" y="662.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">server_args 作为构造实参</text>
+<line x1="383.8125" y1="678" x2="1100.375" y2="678" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="9.70s" begin="7.2s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="383.8125" y="698" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">mp.Process(...) 序列化后传入</text>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="9.70s" begin="0.0s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M139.625,182 L367.8125,182"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="9.70s" begin="1.8s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M383.8125,306 L612.0,306"/></circle>
+<circle r="4.5" fill="#97a3b4" opacity="0.95"><animateMotion dur="9.70s" begin="3.6s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M612.0,430 L383.8125,430"/></circle>
+<circle r="4.5" fill="#3fb950" opacity="0.95"><animateMotion dur="9.70s" begin="5.4s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M383.8125,554 L856.1875,554"/></circle>
+<circle r="4.5" fill="#3fb950" opacity="0.95"><animateMotion dur="9.70s" begin="6.3s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M872.1875,616 L1100.375,616"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="9.70s" begin="7.2s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M383.8125,678 L1100.375,678"/></circle>
+<text x="40" y="778" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">每一段箭头就是一次真实的跨组件调用；圆点沿箭头移动 = 数据包。（动画每 9.7s 循环一次）</text>
 </svg>

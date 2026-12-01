@@ -1,42 +1,121 @@
 {
   "type": "arch",
   "title": "图 6-2 TokenizerManager 的职责边界",
-  "subtitle": "左边是它做的四件事，右边是它明确不做、交给别人的事",
+  "subtitle": "上行是输入，第二行是它做的四件事，第三行是下游，最后一行是它明确不做、交给别章的事",
   "width": 1240,
   "rows": [
-    {"label": "upstream", "nodes": [
-      {"id": "http", "label": "HTTP / Engine / gRPC", "kind": "blue"},
-      {"id": "req", "label": "GenerateReqInput", "kind": "accent", "mono": true}
-    ]},
-    {"label": "TokenizerManager 做的事", "nodes": [
-      {"id": "norm", "label": "1 归一化 batch/参数"},
-      {"id": "tok", "label": "2 tokenize（含 mm 占位符展开）", "kind": "green"},
-      {"id": "val", "label": "3 采样参数 normalize/verify + 长度校验", "kind": "green"},
-      {"id": "send", "label": "4 投递 TokenizedGenerateReqInput", "kind": "green"}
-    ]},
-    {"label": "TokenizerManager 不做的事", "nodes": [
-      {"id": "no_gram", "label": "不编译 grammar / 不建 mask", "kind": "ghost"},
-      {"id": "no_sched", "label": "不排队、不选 batch", "kind": "ghost"},
-      {"id": "no_logits", "label": "不碰 logits / 不采样", "kind": "ghost"},
-      {"id": "no_detok", "label": "不做增量 detokenize", "kind": "ghost"}
-    ]},
-    {"label": "downstream", "nodes": [
-      {"id": "sched", "label": "Scheduler", "kind": "green"},
-      {"id": "mr", "label": "ModelRunner", "kind": "yellow"},
-      {"id": "detok", "label": "DetokenizerManager"}
-    ]}
+    {
+      "label": "上游",
+      "nodes": [
+        {
+          "id": "http",
+          "label": "HTTP / Engine",
+          "kind": "blue"
+        },
+        {
+          "id": "req",
+          "label": "GenerateReqInput",
+          "kind": "accent",
+          "mono": true
+        }
+      ]
+    },
+    {
+      "label": "它做",
+      "nodes": [
+        {
+          "id": "n1",
+          "label": "1 归一化"
+        },
+        {
+          "id": "n2",
+          "label": "2 tokenize + 占位符",
+          "kind": "green"
+        },
+        {
+          "id": "n3",
+          "label": "3 校验参数与长度",
+          "kind": "green"
+        },
+        {
+          "id": "n4",
+          "label": "4 投递",
+          "kind": "green"
+        }
+      ]
+    },
+    {
+      "label": "下游",
+      "nodes": [
+        {
+          "id": "sched",
+          "label": "Scheduler",
+          "kind": "green"
+        },
+        {
+          "id": "mr",
+          "label": "ModelRunner",
+          "kind": "yellow"
+        }
+      ]
+    },
+    {
+      "label": "它不做（交给谁）",
+      "nodes": [
+        {
+          "id": "x1",
+          "label": "grammar / mask（第 16 章）",
+          "kind": "ghost"
+        },
+        {
+          "id": "x2",
+          "label": "排队、选 batch（第 7 章）",
+          "kind": "ghost"
+        },
+        {
+          "id": "x3",
+          "label": "logits / 采样（第 10、12 章）",
+          "kind": "ghost"
+        },
+        {
+          "id": "x4",
+          "label": "增量 detokenize（第 12 章）",
+          "kind": "ghost"
+        }
+      ]
+    }
   ],
   "links": [
-    {"from": "http", "to": "req", "label": "构造"},
-    {"from": "req", "to": "norm", "label": "generate_request()"},
-    {"from": "norm", "to": "tok", "label": ""},
-    {"from": "tok", "to": "val", "label": "带 mm 标记"},
-    {"from": "val", "to": "send", "label": ""},
-    {"from": "send", "to": "sched", "label": "ZMQ PUSH"},
-    {"from": "sched", "to": "mr", "label": "ScheduleBatch"},
-    {"from": "sched", "to": "detok", "label": "BatchTokenIDOut", "dashed": true},
-    {"from": "no_gram", "to": "sched", "label": "第 16 章", "color": "dim", "dashed": true},
-    {"from": "no_logits", "to": "mr", "label": "第 10/12 章", "color": "dim", "dashed": true},
-    {"from": "no_detok", "to": "detok", "label": "第 12 章", "color": "dim", "dashed": true}
+    {
+      "from": "http",
+      "to": "req",
+      "label": "构造"
+    },
+    {
+      "from": "req",
+      "to": "n1"
+    },
+    {
+      "from": "n1",
+      "to": "n2"
+    },
+    {
+      "from": "n2",
+      "to": "n3"
+    },
+    {
+      "from": "n3",
+      "to": "n4"
+    },
+    {
+      "from": "n4",
+      "to": "sched",
+      "label": "PUSH"
+    },
+    {
+      "from": "sched",
+      "to": "mr",
+      "label": "batch"
+    }
   ]
 }

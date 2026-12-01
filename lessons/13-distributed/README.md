@@ -70,6 +70,35 @@ TP=2×PP=2×DP=2 的具体映射是什么。第三，一次 forward 里到底有
 | EPLB | expert parallel load balance | 在物理槽位间搬移/复制逻辑专家 | `eplb/eplb_manager.py` |
 | elastic EP | elastic expert parallel | 不重启服务地增减 EP rank | `elastic_ep/elastic_ep.py` |
 
+## 零、三分钟补丁：rank、组与 collective
+
+**rank 与组。** `torch.distributed` 启动时建一个 WORLD：`world_size` 是进程数，
+`rank` 是进程在 WORLD 里的编号。子组是 WORLD 的子集（TP 组、PP 组、EP 组），进程在
+子组里的编号叫 `rank_in_group`；`local_rank` 是节点内的 GPU 号。一个进程可以同时属于
+多个组，但在每个组里看到的"同伴"不同——第 2 节的 `rank`/`local_rank`/`rank_in_group`
+就是这三个层次。
+
+**四种基本 collective。** 设每个 rank 持有 `S` 字节：
+
+| 动作 | 每个 rank 的输入 → 输出 | 典型用途 |
+|---|---|---|
+| all-reduce | `S` → `S`，所有 rank 的和 | RowParallel 的 o_proj/down_proj |
+| all-gather | `S/N` → `S`，拼出所有分片 | Column 的 `gather_output`、lm_head |
+| reduce-scatter | `S` → `S/N`，和的第 i 片给 rank i | 用 reduce-scatter 替代 all-reduce |
+| all-to-all | 每 rank 给每 rank 不同分片 | MoE 的 dispatch / combine |
+
+**ring all-reduce 为什么是 `2(N-1)/N`。** 把每个 rank 的数据切成 N 块；reduce-scatter
+阶段每 rank 把一块绕环送 N-1 次并累加，all-gather 再把完整的块绕环送 N-1 次。每 rank
+共发送 `2(N-1)` 块、每块 `S/N` 字节，所以是 `2(N-1)/N × S`，不是 `N × S`；N=8 时
+约 1.75S，N 越大越接近 2S。图 13-1 是 N=4、chunk0 的 3+3 步（其他 chunk 并行发生）。
+
+![图 13-1 4 rank ring all-reduce 的 reduce-scatter + all-gather](img/fig-1-ring.svg)
+
+图 13-1 4 rank ring all-reduce 的 reduce-scatter + all-gather
+
+实际 NCCL 会在 ring 与 tree 之间按张量大小选择；上面是最小必要模型，用来解释第 4 节
+的量级，不代表 NCCL 的唯一实现。
+
 ## 一、模块总览：进程与组的全貌
 
 SGLang 的运行时不是"一个引擎进程"，而是：
@@ -83,45 +112,19 @@ SGLang 的运行时不是"一个引擎进程"，而是：
 `BaseTpWorker` 是抽象接口，`TpModelWorker` 是默认实现。`TpModelWorker` 不只管
 forward：它还持有 tokenizer/processor、权重更新组、LoRA 加载、KV pool 的分配入口。
 `BaseTpWorker` 只声明"调度器需要什么"：`forward_batch_generation`、`model_runner`、
-`last_shared_read_runner`、`sliding_window_size` 等。
-
-```python
-python/sglang/srt/managers/tp_worker.py:89-110
-class BaseTpWorker(ABC):
-    @abstractmethod
-    def forward_batch_generation(self, forward_batch: ForwardBatch):
-        pass
-
-    @property
-    @abstractmethod
-    def model_runner(self) -> ModelRunner:
-        pass
-
-    def on_verify_complete_cpu(
-        self, num_correct_drafts_per_req: list[int], batch_size: int = 0
-    ) -> None:
-        """No-op mirror of BaseSpecWorker's hook: PP+spec non-last stages
-        process relayed spec results through a plain worker."""
-
-    @property
-    def last_shared_read_runner(self):
-        # The runner that runs the step's LAST shared-buffer-reading phase --
-        # it owns the read-done event the scheduler's WAR barrier waits on.
-        # For a plain worker that's its own runner.
-        return self.model_runner
-```
+`last_shared_read_runner`、`sliding_window_size` 等（`tp_worker.py:89-110`）。
 
 抽象类存在的理由不是"以后换实现"，而是给投机解码的 `BaseSpecWorker`、PP 的非
 last stage、Ray worker 一个共同类型；Scheduler 只依赖这几个方法，不关心背后是
 普通 worker 还是 draft worker。
 
-图 13-1 给出 8 卡 TP=2×PP=2×DP=2 的布局：上面是 GPU 归属，中间是 TP 组与 PP 组，
+图 13-2 给出 8 卡 TP=2×PP=2×DP=2 的布局：上面是 GPU 归属，中间是 TP 组与 PP 组，
 下面是进程。注意 **DP 不是 `parallel_state.py` 里的一个 NCCL 组**：两个 DP 副本
 各自是一个 torch world，DP controller 只在请求分发层把它们串起来。
 
-![图 13-1 8 卡 TP=2 × PP=2 × DP=2 的进程与通信组](img/fig-1-groups.svg)
+![图 13-2 8 卡 TP=2 × PP=2 × DP=2 的 GPU、rank 与通信组](img/fig-2-groups.svg)
 
-图 13-1 8 卡 TP=2 × PP=2 × DP=2 的进程与通信组
+图 13-2 8 卡 TP=2 × PP=2 × DP=2 的 GPU、rank 与通信组
 
 每张 GPU 上有一个 Scheduler 进程，Scheduler 内有一个 `TpModelWorker`。TP 组做
 collective（all-reduce/all-gather），PP 组做点对点（send/recv）。同一个 Scheduler
@@ -219,8 +222,6 @@ IO rank，每个 attention-DP 组各有一个**；不是"全局只有 rank 0"。
 → 建 tokenizer/processor → 取 PP/WORLD 组 → 同步随机种子
 （`tp_worker.py:313-335`）。
 
-
-
 `_init_model_runner` 只是把 `ModelConfig`、`gpu_id`、`nccl_port`、pool 等传给
 `ModelRunner`（`tp_worker.py:505-521`）。真正的并行组初始化不在 worker 里，而在
 Scheduler 进程启动时的 `_init_parallel_groups`：
@@ -270,16 +271,16 @@ python/sglang/srt/managers/data_parallel_controller.py:486-509
 
 所以 8 卡、TP=2、PP=2、DP=2 时：
 
-| GPU | replica | world rank | tp_rank | pp_rank | TP 组 | PP 组 |
+| GPU | replica | world rank | tp_rank | pp_rank | TP 组（replica 内） | PP 组（replica 内） |
 |---|---|---|---|---|---|---|
-| g0 | DP0 | 0 | 0 | 0 | TP0 [g0,g1] | PP0 [g0,g2] |
-| g1 | DP0 | 1 | 1 | 0 | TP0 [g0,g1] | PP1 [g1,g3] |
-| g2 | DP0 | 2 | 0 | 1 | TP1 [g2,g3] | PP0 [g0,g2] |
-| g3 | DP0 | 3 | 1 | 1 | TP1 [g2,g3] | PP1 [g1,g3] |
-| g4 | DP1 | 0 | 0 | 0 | TP2 [g4,g5] | PP2 [g4,g6] |
-| g5 | DP1 | 1 | 1 | 0 | TP2 [g4,g5] | PP3 [g5,g7] |
-| g6 | DP1 | 2 | 0 | 1 | TP3 [g6,g7] | PP2 [g4,g6] |
-| g7 | DP1 | 3 | 1 | 1 | TP3 [g6,g7] | PP3 [g5,g7] |
+| g0 | DP0 | 0 | 0 | 0 | DP0.TP0 [g0,g1] | DP0.PP0 [g0,g2] |
+| g1 | DP0 | 1 | 1 | 0 | DP0.TP0 [g0,g1] | DP0.PP1 [g1,g3] |
+| g2 | DP0 | 2 | 0 | 1 | DP0.TP1 [g2,g3] | DP0.PP0 [g0,g2] |
+| g3 | DP0 | 3 | 1 | 1 | DP0.TP1 [g2,g3] | DP0.PP1 [g1,g3] |
+| g4 | DP1 | 0 | 0 | 0 | DP1.TP0 [g4,g5] | DP1.PP0 [g4,g6] |
+| g5 | DP1 | 1 | 1 | 0 | DP1.TP0 [g4,g5] | DP1.PP1 [g5,g7] |
+| g6 | DP1 | 2 | 0 | 1 | DP1.TP1 [g6,g7] | DP1.PP0 [g4,g6] |
+| g7 | DP1 | 3 | 1 | 1 | DP1.TP1 [g6,g7] | DP1.PP1 [g5,g7] |
 
 验证方式：TP 组是连续的 `[0,1]`、`[2,3]`、`[4,5]`、`[6,7]`；PP 组是按 TP 宽度跨步
 的 `[0,2]`、`[1,3]`、`[4,6]`、`[5,7]`。这与 `initialize_model_parallel` 里
@@ -340,6 +341,10 @@ python/sglang/srt/distributed/parallel_state.py:2800-2824
 同一台 DGX）。`use_message_queue_broadcaster` 只在 TP 组上用，因为 TP 组要做大量
 Python 对象的 broadcast（请求、控制消息）。
 
+补两个术语：**pynccl** 是 Python 侧的 NCCL 绑定，用来在 PyTorch 之外直接发 NCCL；
+**custom all-reduce** 是 SGLang 自带的小张量 all-reduce 实现，TP 组默认优先尝试它，
+不适合时回退 NCCL。
+
 ### 3.2 派生组：DCP、ATTN_CP、ATTN_TP、shared experts
 
 TP 之后依次是：
@@ -390,7 +395,7 @@ python/sglang/srt/distributed/parallel_state.py:3063-3083
 
 TP=2、PP=2、world=4 时，`num_pipeline_model_parallel_groups=2`：
 `pp_group_idx=0` 取 `[0,2]`，`pp_group_idx=1` 取 `[1,3]`。`use_custom_allreduce=False`
-是因为 PP 只做点对点，不需要 all-reduce 的自定义通信器。
+是因为 PP 只做点对点。
 
 ### 3.3 DP 在哪里？
 
@@ -421,31 +426,18 @@ TP=2、PP=2、world=4 时，`num_pipeline_model_parallel_groups=2`：
 | PP stage 边界 | `send_tensor_dict` / `recv_tensor_dict` | PP | `scheduler_pp_mixin.py:1087-1160` |
 | attention 的 CP/DCP | all-gather / reduce-scatter | CP/DCP | `layers/attention/` |
 
-图 13-2 以 TP rank 0 为主视角，把一次 forward 里的通信点按时间排开：列并行 GEMM 是
-本地计算，RowParallel 的两次 all-reduce 才是 TP 的主要通信；PP 的 send/recv 发生在
-stage 边界，last stage 采样后结果再按环回传。
+图 13-3 把一次 forward 的通信点按时间排开（①—⑦；①/③ 两个 rank 各一次，④ 是同一 collective 的两端）：
+列并行 GEMM 是本地计算；RowParallel 的 o_proj 与 down_proj 各一次 all-reduce，
+`[32,4096] bf16` 每次 256 KiB、ring 下 448 KiB/rank、每层 2 次 × 80 层 = 160 次，
+合计约 70 MiB/rank/step；PP 的 send/recv 在 stage 边界。
 
-![图 13-2 TP=2 / PP=2 时一次 forward 的通信点](img/fig-2-tp-forward.svg)
+![图 13-3 TP=2 / PP=2 时一次 forward 的通信点与量级](img/fig-3-tp-forward.svg)
 
-图 13-2 TP=2 / PP=2 时一次 forward 的通信点
+图 13-3 TP=2 / PP=2 时一次 forward 的通信点与量级
 
 Column parallel 默认 `gather_output=False`（qkv、gate_up 的下游本来就是按列切的），
-所以它通常**不通信**；只有需要完整输出时才 all-gather：
-
-```python
-python/sglang/srt/layers/linear.py:619-631
-        # Matrix multiply.
-        assert self.quant_method is not None
-        output_parallel = self.quant_method.apply(self, input_, bias)
-        if self.gather_output:
-            # All-gather across the partitions.
-            if self.parallel_group == "attn_tp":
-                output = get_parallel().attn_tp_group.all_gather(output_parallel, -1)
-            elif self.parallel_group == "tp":
-                output = get_parallel().tp_group.all_gather(output_parallel, -1)
-        else:
-            output = output_parallel
-```
+所以它通常**不通信**；只有 `gather_output=True` 时才按 `parallel_group` 选
+`attn_tp_group.all_gather` 或 `tp_group.all_gather`（`linear.py:619-631`）。
 
 Row parallel 是 TP 的主要通信点：每个 rank 用自己那一列权重算部分和，再 all-reduce：
 
@@ -555,8 +547,9 @@ group。
 
 ### 4.3 通信量量级
 
-下面是一个**估算**，假设：hidden=4096、decode 每步 32 个 token、bf16（2 字节）、
-TP=8、80 层、每层 2 个 RowParallel all-reduce（o_proj + down_proj）。
+下面是一个**估算**，假设：hidden=4096、bs=32 且每请求 1 token（普通 decode，所以
+本步总 token 数 T=32）、bf16（2 字节）、TP=8、80 层、每层 2 个 RowParallel all-reduce
+（o_proj + down_proj）。
 
 一次 all-reduce 的 payload：
 
@@ -578,6 +571,8 @@ ring all-reduce 每个 rank 的收发量约为 `2 × (N-1)/N × payload`（N=8 �
 
 全组 fabric 总量约 `70 MiB × 8 ≈ 560 MiB`。这是**下界量级**：还没算 lm_head 的
 logits gather、MoE 的 all-to-all、PP 的 send/recv、以及 attention 的 CP/DCP 通信。
+参照系（示意，非实测）：H100 NVLink 单卡约 450 GB/s 单向，70 MiB 串行约 0.15 ms；
+实际能与计算重叠多少取决于 kernel 与通信后端。换 32 层模型时把 160 次/70 MiB 减半。
 
 MoE EP 的 all-to-all 按 `token × top_k × hidden × 2 B` 估算。32 token、top_k=8、
 hidden=4096：dispatch 约 `32×8×4096×2 = 2 MiB`，combine 再 2 MiB。若 EP=8，平均每个
@@ -628,8 +623,6 @@ EPLB 的触发是周期性的：`EPLBManager` 每 `eplb_rebalance_num_iterations
 权重必须真的搬过去，`ExpertLocationUpdater.update` 用 P2P 在 rank 之间发送专家权重，
 然后更新映射。分块是为了控制一次搬移的显存峰值和停顿时间。
 
-
-
 边界：EPLB 只对 MoE 有效；要复制热专家就需要冗余槽位（`ep_num_redundant_experts > 0`），
 只搬移不复制时可以为 0；重平衡是**在线但非免费**的，会占用通信与显存带宽；
 扩容/缩容中它会主动让路（`is_scale_pending()`），缩容后由 `reshuffle_for_scale` 重铺。
@@ -643,39 +636,10 @@ EPLB 的触发是周期性的：`EPLBManager` 每 `eplb_rebalance_num_iterations
 容量固定的 `active_ranks` 位图：`max_ep_size` 是上限，扩容时把新 rank 的位从 0 置 1，
 缩容时置 0。
 
-```python
-python/sglang/srt/elastic_ep/elastic_ep.py:134-181
-@dataclass
-class ElasticEPState:
-    active_ranks: Optional[torch.Tensor]
-    last_active_ranks: Optional[torch.Tensor]
-    active_ranks_cpu: Optional[torch.Tensor]
-    effective_ep_size: int = 0
-    pending_ep_size: Optional[int] = None
-    scale_phase: str = "idle"
-    last_error: Optional[str] = None
-    pending_since: Optional[float] = None
-    original_ep_size: int = 0
-    has_scaled: bool = False
-    ep_join_rank_offset: int = 0
-    # Ranks a pending grow must reactivate (grow-into-retired-slot). Empty for append.
-    pending_recover_ranks: List[int] = field(default_factory=list)
-    # True once mask flips are committed; blocks reset() from clobbering Mooncake state.
-    mask_dirty: bool = False
-    warmup_deadline: Optional[float] = None
-
-    def is_active_equal_last(self) -> bool:
-        return torch.equal(self.active_ranks, self.last_active_ranks)
-
-    def reset(self):
-        if self.active_ranks is not None:
-            # Reserved slots stay inactive until their ranks join.
-            self.active_ranks.zero_()
-            self.active_ranks[: self.effective_ep_size] = 1
-            self.snapshot_active_to_last()
-            self.sync_active_to_cpu()
-            self.mask_dirty = False
-```
+`ElasticEPState` 的核心字段是 `active_ranks` / `last_active_ranks`（容量
+`max_ep_size` 的位图）、`effective_ep_size`、`pending_ep_size`、`scale_phase`、
+`ep_join_rank_offset` 与 `mask_dirty`；`reset()` 只把前 `effective_ep_size` 位置 1
+（`elastic_ep.py:134-181`）。
 
 状态机由 `scale_phase` 串起来：`idle` → `waiting_for_cohort` → `pending` →
 `warming_up` → `serving_expanded`（缩容是 `serving_shrunk`）；失败进 `failed`。
@@ -742,8 +706,10 @@ python/sglang/srt/utils/watchdog.py:145-181
 `soft=True` 只打印不退出，用于排查；默认的硬 watchdog 会把整个进程树拉下来。这
 比 NCCL 的 C++ `std::terminate` 更可控：Python 层还能 dump 栈。
 
-**子进程 watchdog。** NCCL timeout 可能在 C++ 层直接 `std::terminate`，Python 的
-异常处理不会运行，主进程会变成僵尸服务。`SubprocessWatchdog` 轮询子进程存活，
+**子进程 watchdog。** 先分清层级：**每个 Scheduler 进程内**的 watchdog 线程看自己的
+event loop 是否 `feed()`；**Engine 进程**的 `SubprocessWatchdog` 看所有 Scheduler 子
+进程是否还活着。NCCL timeout 可能在 C++ 层直接 `std::terminate`，Python 的异常处理
+不会运行，主进程会变成僵尸服务。`SubprocessWatchdog` 轮询子进程存活，
 发现非零退出码就给父进程发 SIGQUIT 触发清理（`watchdog.py:183-201`，Engine 在
 `engine.py:1021` / `1350` 启动它）。
 
@@ -839,14 +805,14 @@ replica 的 all-reduce。DP attention 才有 `attn_dp` / `moe_dp` 组，且它�
 默认 `gather_output=False`，qkv/gate_up 的下游接受分片，不通信；只有需要完整输出
 时才 all-gather。
 
-**误读 5：EPLB 会改变 EP 宽度。**
+**误读 4：EPLB 会改变 EP 宽度。**
 EPLB 只在固定宽度内搬移/复制专家；改变宽度的是弹性 EP。EPLB 在扩缩容期间会让路。
 
-**误读 6：弹性 EP 可以任意改 TP/PP。**
+**误读 5：弹性 EP 可以任意改 TP/PP。**
 它只改 EP 宽度，且要求 joiner 与 primary 的 attention TP/CP 拓扑一致；`max_ep_size`
 必须预留。
 
-**误读 7：rank 不同步一定会被 NCCL 检测到。**
+**误读 6：rank 不同步一定会被 NCCL 检测到。**
 NCCL 只能检测 collective 参与不一致；token 分叉、控制流分叉需要 `MIN` token 同步
 或 rank consensus checker 才能发现。
 
@@ -860,7 +826,6 @@ NCCL 只能检测 collective 参与不一致；token 分叉、控制流分叉需
 5. EPLB 的 `physical_to_logical_map` 与 `logical_to_all_physical_map` 各解决什么
    问题？为什么需要冗余槽位？
 6. 弹性 EP 的 `active_ranks` 位图与 `max_ep_size` 的关系？扩容时 joiner 怎么进入？
-
 
 <details>
 <summary>答案</summary>
@@ -883,7 +848,6 @@ NCCL 只能检测 collective 参与不一致；token 分叉、控制流分叉需
 6. `active_ranks` 的长度是 `max_ep_size`，1 表示该 rank 参与 EP，0 表示预留/已退出。
    扩容时 joiner 以 `ep_join_rank_offset` 进入全局 rank 空间，把自己的位置 1，
    等 cohort 提交后 `effective_ep_size` 增大。
-
 
 </details>
 

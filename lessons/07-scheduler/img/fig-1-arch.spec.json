@@ -1,41 +1,133 @@
 {
   "type": "arch",
-  "title": "Scheduler 的内部结构：队列、running batch、策略与它持有的资源",
-  "subtitle": "实线 = 每步调用；紫色虚线 = 对 KV 池 / radix cache / 请求行池的读写（细节见第 8、9 章）",
+  "title": "Scheduler 的内部结构：队列、本步 batch、策略与它持有的资源",
+  "subtitle": "实线 = 每步决策；绿色 = 请求行（行 0 是填充行），紫色 = KV 池。chunked_reqs 最多一个请求，续块时先于 waiting_queue 入场；radix cache 见第 8 章。",
   "width": 1180,
   "rows": [
-    {"label": "process", "nodes": [
-      {"id": "tm", "label": "TokenizerManager", "kind": "blue"},
-      {"id": "sched", "label": "Scheduler 事件循环", "kind": "green", "bold": true},
-      {"id": "worker", "label": "TpModelWorker", "kind": "accent"}
-    ]},
-    {"label": "scheduler state", "nodes": [
-      {"id": "waiting", "label": "waiting_queue"},
-      {"id": "chunked", "label": "chunked_reqs"},
-      {"id": "running", "label": "running_batch"},
-      {"id": "result", "label": "result_queue"}
-    ]},
-    {"label": "policy", "nodes": [
-      {"id": "policy", "label": "SchedulePolicy"},
-      {"id": "adder", "label": "PrefillAdder"}
-    ]},
-    {"label": "storage", "nodes": [
-      {"id": "reqpool", "label": "ReqToTokenPool", "kind": "purple"},
-      {"id": "kvpool", "label": "token_to_kv_pool_allocator", "kind": "purple"},
-      {"id": "radix", "label": "tree_cache (RadixCache)", "kind": "purple"}
-    ]}
+    {
+      "label": "process",
+      "nodes": [
+        {
+          "id": "tm",
+          "label": "TokenizerManager",
+          "kind": "blue"
+        },
+        {
+          "id": "sched",
+          "label": "Scheduler 事件循环",
+          "kind": "green",
+          "bold": true
+        },
+        {
+          "id": "worker",
+          "label": "TpModelWorker",
+          "kind": "accent"
+        }
+      ]
+    },
+    {
+      "label": "scheduler state",
+      "nodes": [
+        {
+          "id": "waiting",
+          "label": "waiting_queue"
+        },
+        {
+          "id": "chunked",
+          "label": "chunked_reqs"
+        },
+        {
+          "id": "running",
+          "label": "running_batch"
+        }
+      ]
+    },
+    {
+      "label": "this step's batch",
+      "nodes": [
+        {
+          "id": "batch",
+          "label": "ScheduleBatch（本步）",
+          "kind": "accent"
+        }
+      ]
+    },
+    {
+      "label": "policy",
+      "nodes": [
+        {
+          "id": "policy",
+          "label": "SchedulePolicy"
+        },
+        {
+          "id": "adder",
+          "label": "PrefillAdder"
+        }
+      ]
+    },
+    {
+      "label": "storage",
+      "nodes": [
+        {
+          "id": "reqpool",
+          "label": "ReqToTokenPool",
+          "kind": "green"
+        },
+        {
+          "id": "kvpool",
+          "label": "token_to_kv_pool_allocator",
+          "kind": "purple"
+        }
+      ]
+    }
   ],
   "links": [
-    {"from": "tm", "to": "sched", "label": "ZMQ"},
-    {"from": "sched", "to": "waiting", "label": "入队"},
-    {"from": "waiting", "to": "policy", "label": "calc_priority"},
-    {"from": "policy", "to": "adder", "label": "can_run_list"},
-    {"from": "adder", "to": "sched", "label": "ScheduleBatch"},
-    {"from": "sched", "to": "running", "label": "merge"},
-    {"from": "sched", "to": "worker", "label": "run_batch"},
-    {"from": "sched", "to": "result", "label": "append"},
-    {"from": "worker", "to": "kvpool", "label": "读写 KV", "color": "purple", "dashed": true},
-    {"from": "sched", "to": "radix", "label": "match / insert", "color": "purple", "dashed": true},
-    {"from": "sched", "to": "reqpool", "label": "行分配", "color": "purple", "dashed": true}
+    {
+      "from": "tm",
+      "to": "sched",
+      "label": "ZMQ"
+    },
+    {
+      "from": "sched",
+      "to": "worker",
+      "label": "run_batch"
+    },
+    {
+      "from": "sched",
+      "to": "waiting",
+      "label": "入队"
+    },
+    {
+      "from": "waiting",
+      "to": "policy",
+      "label": "calc_priority"
+    },
+    {
+      "from": "running",
+      "to": "batch",
+      "label": "merge"
+    },
+    {
+      "from": "policy",
+      "to": "adder",
+      "label": "排序后"
+    },
+    {
+      "from": "adder",
+      "to": "batch",
+      "label": "can_run_list"
+    },
+    {
+      "from": "batch",
+      "to": "reqpool",
+      "label": "行号",
+      "color": "green"
+    },
+    {
+      "from": "batch",
+      "to": "kvpool",
+      "label": "KV 槽位",
+      "color": "purple"
+    }
   ]
 }

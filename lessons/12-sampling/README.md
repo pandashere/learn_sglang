@@ -24,7 +24,7 @@ UTF-8 字节、跨 token 的 stop string、一次 speculative decode 吐出多�
   temperature/softmax → top-p/top-k/min-p → 抽样。
 - 解释 `SamplingFacts` 的 `all_greedy` / `need_top_p` / `need_top_k` 如何决定采样
   路径，以及为什么这些布尔值要在 host 上先算好。
-- 说出 `PenaltyTables`、`GrammarMask`、`LogitBiasStore`、`SamplingParamsTable`
+- 说出 `PenaltyTables`、`GrammarMask`、`LogitBiasStore`、`SamplingParamsPool`
   各自在 CPU 还是 GPU，数据什么时候跨 PCIe。
 - 用 `DetokenizeState` 的 `surr_offset` / `read_offset` 解释半个 byte-level token
   为什么不会被丢掉，也不会被吐两次。
@@ -75,19 +75,20 @@ UTF-8 字节、跨 token 的 stop string、一次 speculative decode 吐出多�
 2. worker 在最后一个 PP stage 上调用 `ModelRunner.forward` 得到 logits，再调用
    `ModelRunner.sample`；
 3. `ModelRunner.sample` 把 logits 交给 `SamplingPipeline.sample`（`model_runner.py:2304`）；
-3. `SamplingPipeline` 依次跑 penalty、grammar、logit_bias、watermark、custom processor、
+4. `SamplingPipeline` 依次跑 penalty、grammar、logit_bias、watermark、custom processor、
    sanitize，最后调用 `Sampler.forward`；
-4. `Sampler.forward` 做 temperature/softmax、top-p/top-k/min-p 截断、抽样、logprobs，
+5. `Sampler.forward` 做 temperature/softmax、top-p/top-k/min-p 截断、抽样、logprobs，
    并把 token id 同步到 TP 组；
-5. scheduler 生成 `BatchTokenIDOutput`，经 ZMQ 发给 `DetokenizerManager`；
-6. detokenizer 用每个请求的 `DetokenizeState` 做增量解码，生成 `BatchStrOutput`；
-7. `TokenizerManager` 把 `BatchStrOutput` 转成 SSE chunk，HTTP 层写给客户端。
+6. scheduler 生成 `BatchTokenIDOutput`，经 ZMQ 发给 `DetokenizerManager`；
+7. detokenizer 用每个请求的 `DetokenizeState` 做增量解码，生成 `BatchStrOutput`；
+8. `TokenizerManager` 把 `BatchStrOutput` 转成 SSE chunk，HTTP 层写给客户端。
 
-图 12-1 把这条链画成时序：每个箭头是一次真实的跨组件调用，圆点沿箭头移动表示数据包。
+图 12-1 把这条链画成时序，并用 ①—⑨ 编号；正文第 5 步的 sampler 内部在图里拆成
+⑤ softmax、⑥ 截断、⑦ 抽样，正文第 4 步的 watermark/custom/sanitize 合并为 ④。
 
-![图 12-1 一次 decode 步从 logits 到 SSE chunk 的数据流](img/fig-1-sampling-flow.svg)
+![图 12-1 一次 decode 步从 logits 到 SSE chunk 的数据流（④ 合并 watermark/custom/sanitize）](img/fig-1-sampling-flow.svg)
 
-图 12-1 一次 decode 步从 logits 到 SSE chunk 的数据流
+图 12-1 一次 decode 步从 logits 到 SSE chunk 的数据流（④ 合并 watermark/custom/sanitize）
 
 这张图有一个地方容易看错：模型 forward 只产出 logits，penalty、grammar、bias 都不是
 模型的一部分，而是采样管线在 logits 上做的原地改写。`Sampler.forward` 的 docstring
@@ -102,8 +103,7 @@ before the sampler"（`sampler.py:153-157`）。所以"采样"在 SGLang 里是�
   `SamplingFacts` 是 host 上的布尔值。
 - `penalties.py` / `logit_bias.py`：按请求维护计数与 bias，在 GPU 上改写 logits。
 - `grammar_mask.py`：host 上填 bitmask，搬到 GPU 上 apply。
-- `sampling_pipeline.py`：唯一写下 stage 顺序的地方。
-- `layers/sampler.py`：temperature/softmax、截断、抽样、logprobs、TP 同步。
+- `sampling_pipeline.py` 写下 stage 顺序；`layers/sampler.py` 做 softmax/截断/抽样。
 - `detokenizer_manager.py`：增量解码与 stop trim，独立进程。
 
 图 12-2 把这些工作按 host / device 分开：grammar 的自动机匹配、停止判定、detokenize
@@ -167,7 +167,8 @@ class SamplingFacts(msgspec.Struct, frozen=True):
     # … from_top_ks / truncates / edits_logits 省略
 ```
 
-`all_greedy` 要求**所有行**都是 greedy（`hi <= 1`）。只要有一行 `top_k > 1`，整批就
+`all_greedy` 要求**所有行**都是 greedy（`hi <= 1`；`lo`/`hi` 是 `from_top_ks` 对本批
+`top_ks` 取的 min/max，见 `sampling_batch_info.py:71-84`）。只要有一行 `top_k > 1`，整批就
 走采样路径，greedy 的行由 `top_ks` 里的 1 限制——这是"按行参数、按批分派"的典型
 取舍：不为少数 greedy 行拆 batch。`edits_logits`（`grammar or watermark or penalties
 or logit_bias or custom_logit_processor or sanitize`）被投机解码的 verify 用来判断
@@ -210,24 +211,13 @@ scheduler → detokenizer 传 token id，detokenizer → tokenizer 传字符串�
 字段几乎一一对应，后者多 `output_strs`，少 `detokenize_headers`（header 被 state
 持有）。
 
-```python
-python/sglang/srt/managers/io_struct.py:1946-1973
-class BatchStrOutput(BaseBatchReq, kw_only=True):
-    finished_reasons: List[Optional[FinishReasonDict]]
-    output_strs: List[str]
-    # See BatchTokenIDOutput.output_ids_flat.
-    output_ids_flat: array  # array[int]
-    output_ids_offsets: List[int]
-    completion_tokens: List[int]
-    reasoning_tokens: List[int]
+| 字段 | 含义 |
+|---|---|
+| `output_strs` / `output_ids_flat`+`offsets` | 本帧文本 / ragged token ids |
+| `output_token_logprobs_*` / `output_top_logprobs_*` | 本帧 token / top-k logprobs |
+| `finished_reasons` / `completion_tokens` | 结束原因 / 整请求累计 token 数 |
 
-    # Logprobs
-    input_token_logprobs_val: TokenLogprobValues
-    output_token_logprobs_val: TokenLogprobValues
-    output_top_logprobs_val: TopLogprobValues
-    output_top_logprobs_idx: TopLogprobIndices
-    # … token_ids logprobs / sampling_mask / hidden_states 省略
-```
+（完整字段见 `io_struct.py:1946-1973`。）
 
 `output_ids_flat` + `output_ids_offsets` 是 batch 内的 ragged 列：第 i 行的 id 是
 `output_ids_flat[offsets[i]:offsets[i+1]]`。一次 IPC 只序列化一个连续数组，不需要
@@ -325,8 +315,9 @@ def _adjust_before_watermark(
     apply_logit_bias(logits, sampling_info, rows_per_request=rows_per_request)
 ```
 
-watermark 与 custom logit processor 在 `sample` 里夹在中间或之后
-（`sampling_pipeline.py:105-156`），本章不展开；它们也遵守"先 mask 后 bias"。
+确定顺序是 `_adjust_before_watermark`（penalty→grammar→logit_bias）→ watermark →
+`_adjust_after_watermark`（custom processor）→ `_sanitize_stage`；见
+`sampling_pipeline.py:105-156` 与 `249-257`。后两者本章不展开。
 
 ### 步骤 4：temperature、softmax 与截断
 
@@ -609,9 +600,8 @@ python/sglang/srt/managers/scheduler_components/output_streamer.py:592-614
 `stream_interval>1` 时还要攒够 `num_unsent` 个才发。另一半在 detokenizer：半个 UTF-8
 字节或 stop string 的前缀会被扣住，这一帧可能只有空串。
 
-`check_match_stop_str_prefix` 是流式保护：如果尾部是某个 stop string 的前缀
-（stop="###"、当前尾部"##"），就先不发；否则客户端会看到"##"后再被"撤回"，
-而 SSE 没有撤回机制。
+`check_match_stop_str_prefix` 是流式保护：若尾部是 stop string 的前缀（stop="###"、
+尾部"##"）就先不发；否则客户端看到"##"后无法撤回，SSE 没有撤回机制。
 
 ### 步骤 11：增量 detokenize
 
@@ -669,6 +659,18 @@ python/sglang/srt/managers/incremental_detokenize.py:207-246
 3. `find_printable_text`：换行全发；最后一个是 CJK 全发；倒数第二个是 CJK 就发到
    倒数第二个；否则发到最后一个空格。代价是"半个英文单词"会延迟一个 token。
 
+为省表格宽度，假设 prompt 尾巴是 2 个 token `p0,p1`（源码最多 5），输出 id 从 10 起：
+
+| 帧 | decode_ids | surr / read | decoded_len | sent | new_text | 返回 |
+|---|---|---|---|---|---|---|
+| 1 | `[p0,p1,10]` | 0 / 2 | 2 | 2 | `"AB"` | `"AB"` |
+| 2 | `[p0,p1,10,11]` | 2 / 3 | 2 | 3 | `"中�"` | `"中"` |
+| 3 | `[p0,p1,10,11,12]` | 2 / 3 | 4 | 4 | `"中文"` | `"文"` |
+
+第 2 帧只发可打印的 `"中"`，`decoded_len` 仍是 2、`sent` 3（多出的 1 就是 pending）；
+第 3 帧提交 `"中文"` 后 `pending = 3 - 2 = 1`，返回 `new_text[1:] = "文"`，不会重发
+`"中"`。
+
 `decode_inputs` 把 `finished_reason` 传进 `trim_matched_stop`，finished 时先裁 stop
 再交给 `step`。`handle_batch_token_id_out` 收集一批 `read_ids`/`surr_ids`，用
 `tokenizer.batch_decode` 分组解码（`detokenizer_manager.py:313-334`）后逐行 `step`；
@@ -684,9 +686,8 @@ detokenizer 除 `DetokenizeState` 外无状态，也让 `skip_tokenizer_init` �
 
 ## 四、一个算例：temperature=0.7、top_p=0.9、logprobs=3
 
-用一个 6 token 的玩具词表，logits 是 `[4.0, 3.0, 2.5, 1.0, 0.5, -1.0]`，token 文本
-假设为 `["Yes", "No", "Maybe", "Hello", " world", "!"]`。这不是真实模型输出，只是
-把公式落成数。
+用 6 token 玩具词表，logits 为 `[4.0, 3.0, 2.5, 1.0, 0.5, -1.0]`，文本假设为
+`["Yes", "No", "Maybe", "Hello", " world", "!"]`；这不是真实模型输出。
 
 除以 temperature：
 
@@ -743,43 +744,45 @@ SGLang 内部统一用 `top_logprobs_num=3`，再在
 `TokenizerManager.convert_logprob_style` 里转成两种风格
 （`tokenizer_manager.py:3731-3829`）。
 
-响应还带 `completion_tokens`（整请求累计 token 数，不是本帧）、`finish_reason`、
-`output_ids` 与 `output_strs`。**logprobs 的"行数"等于本帧新增 token 数，不是
-`completion_tokens`。**
+响应还带 `completion_tokens`（累计值，不是本帧）与 `finish_reason`。**logprobs
+的"行数"等于本帧新增 token 数，不是 `completion_tokens`。**
 
 ## 五、实现细节与设计取舍
 
 ### 5.1 为什么 stage 要原地改 logits
 
 每个 stage 原地改同一个 `logits`：省内存（`[bs, vocab]` 在 vocab=128k、bs=256 时是
-128 MiB bf16），也让 CUDA Graph 能捕获整条链；代价是顺序不可交换、无法回滚。
+64 MiB bf16；fp32 才是 128 MiB），也让 CUDA Graph 能捕获整条链；代价是顺序不可交换。
 
 `sampler_softmax(..., out=logits)` 把 temperature 融进 softmax 并覆盖输入；之后
-`next_token_logits` 不再是 logits，想读原始值必须在覆盖前算好或走 `logprob_logits`。
+`next_token_logits` 不再是 logits。
 
 ### 5.2 为什么 facts 在 host 上算
 
-`all_greedy`、`need_top_p`、`need_top_k`、`need_min_p` 都是 host 上的 Python bool，
-决定 kernel 选择；放到 GPU 判断会多一次 device→host 同步，吃掉 CPU 调度提前量。
-代价是这些 bool 必须由本步所有请求归纳：一行需要 top-p，整批都走 top-p kernel，
-其他行用 `top_ps=1.0` 退化。
+`all_greedy`、`need_top_p`、`need_top_k`、`need_min_p` 都是 host 上的 Python bool。
+放到 GPU 判断会多一次 device→host 同步；代价是整批按最宽的需求走，其他行用
+`top_ps=1.0` 退化。
 
 ### 5.3 为什么 top-p 不重新归一化 logprobs
 
 从 API 语义看，用户要的是"模型分布下这个 token 的 logprob"，不是"截断后分布"。
-top-p 是采样策略，不是模型概率的一部分；SGLang 在截断前取 `log(probs)`，让 logprobs
-与 temperature 一致、与 top-p 无关。要截断后的 logprob，需打开
-`SGLANG_RETURN_ORIGINAL_LOGPROB` 或走 RL on-policy 路径（`sampler.py:226-259`）。
+SGLang 在截断前取 `log(probs)`，让 logprobs 与 temperature 一致、与 top-p 无关。
+要截断后的 logprob，需打开 `SGLANG_RETURN_ORIGINAL_LOGPROB` 或走 RL 路径。
 
 ### 5.4 greedy 的 logprobs
 
-全 greedy 时不算 softmax，直接 `argmax`；要 logprobs 时仍会算一次
-`log_softmax(logits)`（`sampler.py:209-212`），且不除 temperature。
+全 greedy 时不算 softmax，直接 `argmax`；要 logprobs 时仍算一次
+`log_softmax(logits)`（`sampler.py:209-212`），不除 temperature。
 
 ### 5.5 detokenizer 为什么独立成进程
 
-`decode` 是纯 CPU、可能很慢且需要 GIL；放在 scheduler 里会阻塞调度。独立进程让
-scheduler 只发 token id，代价是多一次 IPC、一份 `DetokenizeState` 内存与淘汰边界。
+`decode` 是纯 CPU 且需要 GIL，放在 scheduler 里会阻塞调度；独立进程的代价是一次
+IPC 与一份 `DetokenizeState` 内存。
+
+### 5.6 为什么采样不搬到 host
+
+bs=256、vocab=128k 的 fp32 logits 是 128 MiB/步（bf16 64 MiB），PCIe ~25 GB/s 单程
+约 5 ms；且 TP 各 rank 要选同一 token，host 采样仍需跨 rank 同步并打断 graph replay。
 
 ## 六、边界、并发与错误路径
 
@@ -810,19 +813,17 @@ cap。
 `FINISH_MATCHED_STR(matched="NaN happened")` 结束（`req.py:1308-1322`）。这是"坏
 token 不要流到 detokenizer"的最后一道防线。
 
-**detokenizer state 容量。** 容量默认 65536；超过时 `LimitedCapacityDict` 淘汰最老的
-state。一个还在生成、但很久没有输出的请求，其 state 可能被淘汰；之后收到它的输出
-时，`_update_detokenize_states` 会打 warning 并丢掉这一行文本
-（`detokenizer_manager.py:289-296`）。请求不会崩，但这一帧的文本会缺失。
+**detokenizer state 容量。** 默认 65536；超过时淘汰最老的 state。久未输出的请求
+可能被淘汰，之后收到输出会打 warning 并丢掉这一帧文本（`detokenizer_manager.py:289-296`）。
 
-**TP 不同步。** 正常路径所有 TP rank 的 logits 应该相同；如果 sampling kernel 有
-非确定性，token id 可能不同。`_sync_token_ids_across_tp` 用 MIN all-reduce 强制一致；
-grammar 请求总是开，其他请求默认关。第 13 章会从通信组的角度再讲一遍这个同步点。
+**TP 不同步。** 正常路径所有 TP rank 的 logits 应相同；若 sampling kernel 非确定性，
+token id 可能不同。`_sync_token_ids_across_tp` 用 MIN all-reduce 强制一致；grammar
+请求总是开。关掉后若出现各 rank 输出长度/内容不一致、KV 长度漂移，再打开
+`SGLANG_SYNC_TOKEN_IDS_ACROSS_TP`。
 
 **grammar + overlap 的时序。** `facts.grammar` 会让 `TpModelWorker` 延迟采样，等上
-一步的 token 被 grammar accept 之后再跑 mask（`grammar_mask.py:8-12` 的注释，
-`tp_worker.py:368-380`）。否则 mask 会基于旧的 grammar 状态，放行一个已经被 accept
-掉的 token。这是"采样要等调度确认"的少数例外。
+一步 token 被 grammar accept 后再跑 mask（`grammar_mask.py:8-12`、`tp_worker.py:368-380`）；
+否则 mask 会基于旧状态放行已 accept 的 token。
 
 ## 源码坐标
 
@@ -871,9 +872,9 @@ grammar 请求总是开，其他请求默认关。第 13 章会从通信组的�
 <details>
 <summary>答案</summary>
 
-1. penalty → grammar mask → logit_bias → watermark → custom logit processor →
-   sanitize → sampler（temperature/softmax → top-p/top-k/min-p → 抽样）→ commit。
-   temperature 在 `Sampler.forward` 里，位于所有 stage 之后。
+1. penalty → grammar mask → logit_bias → watermark → custom → sanitize →
+   sampler（temperature/softmax → top-p/top-k/min-p → 抽样）。temperature 在
+   `Sampler.forward` 里，位于所有 stage 之后。
 2. `top_k=-1` → `TOP_K_ALL=1<<30`；`0<=temperature<1e-6` → `temperature=1,
    top_k=1`。改写让下游只处理一种"不截断"表示，避免 kernel 分支。
 3. 从 `softmax(logits/temperature)` 的**未截断**分布取；top-p 只影响采样，不影响

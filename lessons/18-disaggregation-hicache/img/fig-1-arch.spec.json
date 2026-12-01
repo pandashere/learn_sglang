@@ -1,59 +1,221 @@
 {
   "type": "arch",
   "title": "P/D 分离与 HiCache 的分层位置",
-  "subtitle": "请求经 router 分到 P 或 D；KV 走 transfer engine；两侧各自持有 L1/L2，L3 才可能跨实例共享",
-  "width": 1240,
+  "subtitle": "左列是 P 实例，右列是 D 实例；KV 经 transfer engine 跨机；L2 每实例私有，L3 才可能共享",
+  "width": 1280,
   "rows": [
-    {"label": "entry", "nodes": [
-      {"id": "client", "label": "Client", "kind": "blue"},
-      {"id": "router", "label": "sgl-router", "kind": "accent", "sub": "按 role 分发"},
-      {"id": "phttp", "label": "Prefill HTTP", "kind": "default"},
-      {"id": "dhttp", "label": "Decode HTTP", "kind": "default"}
-    ]},
-    {"label": "prefill instance", "nodes": [
-      {"id": "psched", "label": "Scheduler (prefill)", "kind": "green", "sub": "PrefillBootstrapQueue"},
-      {"id": "pradix", "label": "RadixCache L1", "kind": "green", "sub": "GPU KV"},
-      {"id": "psender", "label": "KVSender", "kind": "green", "sub": "send_kv_chunk"},
-      {"id": "phost", "label": "Host pool L2", "kind": "purple", "sub": "本实例私有"}
-    ]},
-    {"label": "rendezvous / wire", "nodes": [
-      {"id": "boot", "label": "bootstrap registry", "kind": "yellow", "sub": "room = 一次请求"},
-      {"id": "xfer", "label": "TransferEngine", "kind": "yellow", "sub": "Mooncake / NIXL / MORI"},
-      {"id": "meta", "label": "MetadataBuffers", "kind": "yellow", "sub": "首 token + 目标地址"}
-    ]},
-    {"label": "decode instance", "nodes": [
-      {"id": "dsched", "label": "Scheduler (decode)", "kind": "blue", "sub": "Prealloc + Transfer 队列"},
-      {"id": "drecv", "label": "KVReceiver", "kind": "blue", "sub": "poll KVPoll"},
-      {"id": "dradix", "label": "RadixCache L1", "kind": "blue", "sub": "GPU KV"},
-      {"id": "dhost", "label": "Host pool L2", "kind": "purple", "sub": "本实例私有"}
-    ]},
-    {"label": "HiCache L3 (optional)", "nodes": [
-      {"id": "ctrlP", "label": "HiCacheController", "kind": "purple"},
-      {"id": "l3", "label": "HiCacheStorage", "kind": "accent", "sub": "file / mooncake / hf3fs / nixl"},
-      {"id": "ctrlD", "label": "HiCacheController", "kind": "purple"}
-    ]}
+    {
+      "label": "entry",
+      "nodes": [
+        {
+          "id": "client",
+          "label": "Client",
+          "kind": "blue"
+        },
+        {
+          "id": "router",
+          "label": "sgl-router",
+          "kind": "accent",
+          "sub": "role 来自 /server_info"
+        }
+      ]
+    },
+    {
+      "label": "HTTP",
+      "nodes": [
+        {
+          "id": "phttp",
+          "label": "P · Prefill HTTP",
+          "kind": "default"
+        },
+        {
+          "id": "dhttp",
+          "label": "D · Decode HTTP",
+          "kind": "default"
+        }
+      ]
+    },
+    {
+      "label": "scheduler",
+      "nodes": [
+        {
+          "id": "psched",
+          "label": "P · Scheduler",
+          "kind": "green",
+          "sub": "bootstrap 队列"
+        },
+        {
+          "id": "dsched",
+          "label": "D · Scheduler",
+          "kind": "blue"
+        }
+      ]
+    },
+    {
+      "label": "KV 与传输端",
+      "nodes": [
+        {
+          "id": "pradix",
+          "label": "P · Radix L1",
+          "kind": "green",
+          "sub": "GPU KV"
+        },
+        {
+          "id": "psender",
+          "label": "P · KVSender",
+          "kind": "green",
+          "sub": "按页发送"
+        },
+        {
+          "id": "drecv",
+          "label": "D · KVReceiver",
+          "kind": "blue"
+        },
+        {
+          "id": "dradix",
+          "label": "D · Radix L1",
+          "kind": "blue",
+          "sub": "GPU KV"
+        }
+      ]
+    },
+    {
+      "label": "wire",
+      "nodes": [
+        {
+          "id": "xfer",
+          "label": "TransferEngine",
+          "kind": "yellow"
+        },
+        {
+          "id": "boot",
+          "label": "bootstrap room",
+          "kind": "yellow"
+        }
+      ]
+    },
+    {
+      "label": "metadata",
+      "nodes": [
+        {
+          "id": "meta",
+          "label": "MetadataBuffers",
+          "kind": "yellow",
+          "sub": "P 写 / D 读"
+        }
+      ]
+    },
+    {
+      "label": "L2（每实例私有）",
+      "nodes": [
+        {
+          "id": "phost",
+          "label": "P · Host pool L2",
+          "kind": "purple"
+        },
+        {
+          "id": "dhost",
+          "label": "D · Host pool L2",
+          "kind": "purple"
+        }
+      ]
+    },
+    {
+      "label": "L3 控制器",
+      "nodes": [
+        {
+          "id": "pctrl",
+          "label": "P · HiCacheController",
+          "kind": "purple"
+        },
+        {
+          "id": "dctrl",
+          "label": "D · HiCacheController",
+          "kind": "purple"
+        }
+      ]
+    },
+    {
+      "label": "L3 后端",
+      "nodes": [
+        {
+          "id": "l3",
+          "label": "HiCacheStorage",
+          "kind": "accent",
+          "sub": "file / mooncake / nixl"
+        }
+      ]
+    }
   ],
   "links": [
-    {"from": "client", "to": "router", "label": "POST"},
-    {"from": "router", "to": "phttp", "label": "/generate", "color": "green"},
-    {"from": "router", "to": "dhttp", "label": "/generate", "color": "blue"},
-    {"from": "phttp", "to": "psched"},
-    {"from": "dhttp", "to": "dsched"},
-    {"from": "psched", "to": "pradix"},
-    {"from": "psched", "to": "psender", "label": "KV indices"},
-    {"from": "psender", "to": "boot", "label": "register", "dashed": true},
-    {"from": "drecv", "to": "boot", "label": "lookup", "dashed": true},
-    {"from": "psender", "to": "xfer", "label": "pages"},
-    {"from": "xfer", "to": "drecv", "label": "RDMA write"},
-    {"from": "drecv", "to": "dsched", "label": "Success"},
-    {"from": "psender", "to": "meta", "label": "首 token", "dashed": true},
-    {"from": "meta", "to": "drecv", "label": "读回", "dashed": true},
-    {"from": "dsched", "to": "dradix"},
-    {"from": "psched", "to": "ctrlP", "dashed": true, "label": "L1→L2"},
-    {"from": "ctrlP", "to": "phost"},
-    {"from": "ctrlP", "to": "l3", "label": "L2↔L3"},
-    {"from": "dsched", "to": "ctrlD", "dashed": true},
-    {"from": "ctrlD", "to": "dhost"},
-    {"from": "ctrlD", "to": "l3"}
+    {
+      "from": "client",
+      "to": "router"
+    },
+    {
+      "from": "router",
+      "to": "phttp",
+      "label": "P"
+    },
+    {
+      "from": "router",
+      "to": "dhttp",
+      "label": "D"
+    },
+    {
+      "from": "phttp",
+      "to": "psched"
+    },
+    {
+      "from": "dhttp",
+      "to": "dsched"
+    },
+    {
+      "from": "psched",
+      "to": "pradix"
+    },
+    {
+      "from": "psched",
+      "to": "psender"
+    },
+    {
+      "from": "dsched",
+      "to": "dradix"
+    },
+    {
+      "from": "psender",
+      "to": "xfer",
+      "label": "pages"
+    },
+    {
+      "from": "xfer",
+      "to": "drecv",
+      "label": "RDMA · 512 MiB"
+    },
+    {
+      "from": "boot",
+      "to": "drecv",
+      "dashed": true
+    },
+    {
+      "from": "phost",
+      "to": "pctrl",
+      "label": "L2"
+    },
+    {
+      "from": "dhost",
+      "to": "dctrl",
+      "label": "L2"
+    },
+    {
+      "from": "pctrl",
+      "to": "l3",
+      "label": "L3"
+    },
+    {
+      "from": "dctrl",
+      "to": "l3",
+      "label": "L3"
+    }
   ]
 }

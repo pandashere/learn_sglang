@@ -4,18 +4,42 @@
   "subtitle": "RadixAttention.forward → AttentionBackend.forward → forward_decode / forward_extend → KV 写入 → kernel",
   "width": 1260,
   "actors": [
-    {"id": "layer", "label": "RadixAttention", "kind": "accent", "sub": "每层一个实例"},
-    {"id": "backend", "label": "AttentionBackend", "sub": "get_attn_backend()"},
-    {"id": "fd", "label": "forward_decode", "kind": "blue", "sub": "或 forward_extend"},
-    {"id": "kv", "label": "KV 写入", "kind": "yellow", "sub": "kv_layers.layer(id).store"},
-    {"id": "kernel", "label": "kernel", "kind": "green", "sub": "flashinfer wrapper / triton"}
+    {
+      "id": "layer",
+      "label": "RadixAttention",
+      "kind": "accent",
+      "sub": "每层一个实例"
+    },
+    {
+      "id": "backend",
+      "label": "AttentionBackend",
+      "sub": "get_attn_backend()"
+    },
+    {
+      "id": "fd",
+      "label": "forward_decode",
+      "kind": "blue",
+      "sub": "或 forward_extend"
+    },
+    {
+      "id": "kv",
+      "label": "KV 写入",
+      "kind": "yellow",
+      "sub": "kv_layers.layer(id).store"
+    },
+    {
+      "id": "kernel",
+      "label": "kernel",
+      "kind": "green",
+      "sub": "flashinfer wrapper / triton"
+    }
   ],
   "steps": [
     {
       "from": "backend",
       "to": "backend",
       "label": "init_forward_metadata(fb)",
-      "note": "每个 forward 调一次，建本 batch 的 page table / indptr"
+      "note": "每 forward 一次：建本 batch 的 page table / indptr"
     },
     {
       "from": "layer",
@@ -44,7 +68,7 @@
     {
       "from": "kernel",
       "to": "kv",
-      "label": "按 kv_indices / page table 读 KV",
+      "label": "按 kv_indices 读 history KV",
       "dashed": true,
       "noPacket": true,
       "note": "读的是整个 history，不只本轮写入的槽"
@@ -52,7 +76,7 @@
     {
       "from": "kernel",
       "to": "layer",
-      "label": "o",
+      "label": "输出 o 回层",
       "color": "green",
       "note": "[num_tokens, heads × head_dim]"
     }

@@ -13,7 +13,7 @@
       "id": "proc",
       "label": "Processor",
       "kind": "accent",
-      "sub": "tokenizer 进程"
+      "sub": "Tokenizer"
     },
     {
       "id": "worker",
@@ -67,7 +67,7 @@
     {
       "from": "worker",
       "to": "worker",
-      "label": "resize → 占位符"
+      "label": "scatter 到占位符行"
     },
     {
       "from": "worker",

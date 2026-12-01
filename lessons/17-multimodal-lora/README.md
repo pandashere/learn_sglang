@@ -45,6 +45,16 @@ KV cache 的记账方式。
 - [第 10 章 model runner](../10-model-runner/README.md)：一次 forward 的输入输出。
 - [第 14 章 模型层](../14-model-layers/README.md)：`ColumnParallelLinear` 等基础层。
 
+**rank 速查（读 TP/EPD 前花 8 行）**
+- rank：一个进程；TP=8 就有 8 个 worker，各自处理同一批 token 的一部分。
+- TP：同一层切到多卡，每步 all_reduce/all_gather 对齐。
+- PP：把层切成 stage，stage 之间只传激活。
+- DP：复制整份模型，各跑各的请求。
+- EP/EPD：MoE 专家或 encoder 单独成服务，跨进程边界传 embedding/KV。
+- 集合通信是"全员到齐"的屏障：一个 rank 多等或少等就会错位。
+- 本章的入口 rank：`dp_tp_group.rank_in_group == 0`；详见
+  [第 13 章 分布式](../13-distributed/README.md)。
+
 ### 本章不深入
 
 - 图像/视频解码与 resize 的具体实现（`media_io.py`、`qwen_vl_media_processing.py`），
@@ -153,8 +163,8 @@ processor 的入口是 `BaseMultimodalProcessor.process_mm_data_async`
   `mm_items`；这让"多模态服务收到纯文本请求"不需要另一条代码路径。
 - **模态先分类再处理**：`organize_results()` 把 images/videos/audios 转成
   `(Modality, data)`，再按模态调用 HF processor。
-- **`input_ids` 由 processor 产出**：占位符个数由分辨率决定（1024² 的图在
-  Qwen2-VL 里是 1369 个 token），tokenizer 不知道图像尺寸就无法展开。
+- **`input_ids` 由 processor 产出**：占位符个数由分辨率决定（1024² 图为 1369 个），
+  tokenizer 无法独自展开。
 
 ### 2.2 占位符：不是 padding，是内容身份
 
@@ -184,8 +194,10 @@ processor 的入口是 `BaseMultimodalProcessor.process_mm_data_async`
 为什么要这么绕？因为 **RadixAttention 的前缀匹配只看 token id**。如果所有图片的
 占位符都用同一个 `<image>` id，那么"同一段 prompt + 不同图片"会被判成同一个前缀，
 KV cache 就会被错误复用——KV 里存的是用该图片算出的 K/V；对 Qwen2-VL 这类把视觉
-token 直接拼进序列的模型，这些位置的 KV 直接依赖图片内容。SGLang 的解法是：把
-32 字节内容摘要摊成 4 个 62 位哨兵，循环填充占位符区间。这样：
+token 直接拼进序列的模型，这些位置的 KV 直接依赖图片内容。SGLang 的解法是给每张
+图重新派生一组哨兵：`sha256(b"sglang-mm-wide-pad-v1" + identity)` 后取 4 个 8 字节
+片段，各与 `(1<<62)-1` 相与再加 `MM_PAD_SHIFT_VALUE`（`req_types.py:90-98`）。4×62
+=248 位装不下 256 位摘要，所以它是**重新派生的短哨兵**，不是原摘要的切片。这样：
 
 - 不同图片 → 不同 token id → radix 前缀自然分叉；同一图片 → 相同 token id →
   可以命中前缀缓存与 embedding cache；
@@ -239,8 +251,10 @@ CUDA IPC 的句柄（取决于 `--mm-feature-transport`：`cpu` / `cuda_ipc` /
             raise
 ```
 
-**只有入口 rank 做 materialize**：`scheduler.py:3280-3294` 说明，TP>1 时每个 rank
-重复重建会占满主线程、拖慢 kernel launch，所以入口 rank 构造后广播。
+**只有入口 rank 做 materialize**：入口 rank 是 `dp_tp_group.rank_in_group == 0`
+（`scheduler.py:3287`），其余 rank 用
+`torch.distributed.broadcast_object_list(src=first_rank, group=dp_tp_cpu_group)`
+收结果（`3303-3321`）。TP>1 时每 rank 重复重建会占满主线程、拖慢 kernel launch。
 
 ### 2.4 encoder：只在 prefill 跑，输出 scatter 进 embedding
 
@@ -357,7 +371,9 @@ mask 是 `[seq_len, 1]` 的 bool，表示"这一行是占位符"。随后 `input
 | `cache/` | 4 个文件 | 预处理缓存（`preprocess_cache.py`）、内容摘要（`digest.py`、`identity.py`） |
 | `transport/` | 6 个文件 | `cpu`/`cuda_ipc`/`cuda_vmm` 三种特征搬运、内存池、接收预算 |
 | `vit_cuda_graph_runner.py` | 476 行 | ViT 的独立 CUDA Graph；另有 InternVL/Kimi 的专用 runner |
-| `evs/` | — | 视觉 token 剪枝（EVS），会改变实际 token 数 |
+
+统计口径：文件数 `find python/sglang/srt/multimodal -name '*.py' | wc -l`，行数用
+`wc -l`；数字会随基线漂移。
 
 注册机制是"类自己声明模型"：processor 类里写 `models = [Qwen2VLForConditionalGeneration]`，
 `managers/multimodal_processor.py:24-49` 用 `pkgutil` 扫描 `processors/` 下所有模块，
@@ -369,7 +385,7 @@ processor 文件 + 在类里写 `models`，不需要改注册中心。
 
 - **cache** 解决"同一张图在一个服务里被反复预处理"：`MultimodalPreprocessCache`
   是一个按字节计费的 CPU LRU，键是"媒体内容摘要 + processor fingerprint"，
-  单飞（single-flight）避免并发 miss 重复计算。每个 tokenizer worker 一份，
+  单飞（同一键的并发 miss 只算一次，其余等结果）。每个 tokenizer worker 一份，
   总预算按 worker 数均分（`base_processor.py:287-301`）。
 - **transport** 解决"processor 在 CPU 进程、encoder 在 GPU worker"：`cpu` 模式把
   特征放共享内存；`cuda_ipc`/`cuda_vmm` 让特征留在 GPU，用 IPC 句柄传递，省掉
@@ -480,8 +496,7 @@ vision（含视频）与 audio 各一个池，vision 占 80%（`VISION_POOL_RATI
 `READY` 才可淘汰——避免把"正在写入"的页回收。
 
 全局存储层（`--enable-mm-global-cache`）用 Mooncake 存同样的条目，键是
-`emb_<mm_hash>`（`embedding_store.py:58-59`）。本地池承载当前实例的副本，所以
-"命中全局缓存"仍要占据本地页，只是省掉了 ViT 计算。
+`emb_<mm_hash>`（`embedding_store.py:58-59`）；命中后仍占本地页，只省 ViT 计算。
 
 ## 五、LoRA：加载、缓存与多适配器执行
 
@@ -538,21 +553,18 @@ slot，每个 slot 存一整套 A/B 权重。池满时要淘汰一个 adapter：
 三条不变量：
 
 - **当前 batch 需要的 adapter 不能被淘汰**（`uid in cur_uids` 直接跳过）；
-- **pinned adapter 不能被淘汰**（`--lora-paths` 里 `pinned: true`，用于常驻的热点）；
-- **优先淘汰 LoRA，其次才淘汰 base（`None`）**。`None` 代表基础模型那一份权重；
-  只有整个 batch 全是 LoRA 请求、没有别的 adapter 可淘汰时，才会动 base。
+- **pinned adapter 不能被淘汰**（`--lora-paths` 里 `pinned: true`）；
+- **优先淘汰 LoRA，其次才淘汰 base（`None`）**；只有 batch 全是 LoRA 请求时才会动
+  base。
 
 淘汰策略由 `--lora-eviction-policy` 选（`lora/eviction_policy.py`），默认 LRU：
-`mark_used` 在每次 `prepare_lora_batch` 时刷新时间戳，`select_victim` 取最久未用。
-`buffer_id_to_uid` 与 `uid_to_buffer_id` 是双向表，`load_lora_weight_to_buffer`
-负责把权重拷进 slot；拷之前会清理该 slot 的旧残值（注释明确提到"避免被淘汰的
-高 rank adapter 的残值污染新 adapter"）。
+`mark_used` 每步刷新时间戳，`select_victim` 取最久未用。`load_lora_weight_to_buffer`
+拷权重前会清理 slot 的旧残值，避免被淘汰的高 rank adapter 污染新 adapter。
 
 ### 5.3 一个 batch 多个适配器：weight_indices + 分段 GEMM
 
-Pure LoRA 的数学是 `y = xW + (x·A)·B * scaling`；一个 batch 里每个请求的
-`lora_id` 可能不同，所以
-`A`/`B` 是"按行不同"的。SGLang 的做法不是循环每个请求，而是：
+Pure LoRA 是 `y = xW + (x·A)·B * scaling`；batch 里每个请求的 `lora_id` 可能不同，
+所以 `A`/`B` 按行不同。SGLang 不是循环每个请求，而是：
 
 1. 给每个请求分配一个 `weight_indices[i]`（它在池里的 slot）；
 2. 把所有 token 按 slot 排序，得到 `permutation`；
@@ -636,10 +648,8 @@ token 原来在第 perm[j] 行"，输出时按它还原。
         )
 ```
 
-注意 base 请求（`lora_ids[i] is None`）的 `weight_index` 是 `None` 的 slot，
-`lora_ranks[base] = 0`、`scalings[base] = 0`。kernel 用 rank=0 表示"这一段跳过
-LoRA 增量"，于是**同一个 kernel 同时处理带 adapter 和不带 adapter 的行**，不需要
-把 batch 拆开。
+base 请求（`lora_ids[i] is None`）落在 base slot，`lora_ranks=0`、`scalings=0`；
+kernel 用 rank=0 表示"跳过 LoRA 增量"，于是**同一个 kernel 同时处理两类行**。
 
 ### 5.4 层包装：先 base GEMM，再加低秩增量
 
@@ -668,26 +678,23 @@ LoRA 增量"，于是**同一个 kernel 同时处理带 adapter 和不带 adapte
 
 包装层还负责"什么时候跳过"：
 
-- `lora_active` 为假（无 adapter 且不在 capture adapter-capable graph）时直接走
-  `base_fn()`；
-- DP attention 的 idle forward 没有 batch metadata，`batch_info is None` 保证走
-  base 路径；
-- 有 adapter 时先 `start_lora_a_overlap`（若后端支持），让 A 的 GEMM 与 base GEMM
-  重叠。
+- `lora_active` 为假（无 adapter 且不在 capture adapter-capable graph）时走
+  `base_fn()`；DP attention 的 idle forward 没有 batch metadata，也走 base 路径；
+- 有 adapter 时先 `start_lora_a_overlap`（若支持），让 A 的 GEMM 与 base GEMM 重叠。
 
 ## 六、兼容性边界：能 / 不能 / 有条件
 
 这一节全部以源码里的启动校验为准，不靠文档或经验。
 
-| 组合 | 结论 | 依据 |
-|---|---|---|
-| LoRA + 前缀缓存 | **能，但有隔离** | `Req` 把 `lora_id` 拼进 `extra_key`，不同 adapter 不共享 KV 前缀 |
-| LoRA + 量化 | **有条件** | dense LoRA 走 base 层的 `quant_method`；MoE LoRA 只支持 unquantized / FP8 / ModelOpt NVFP4（后者必须 `lora_marlin`） |
-| LoRA + 投机解码 | **有条件** | 只允许 NGRAM / EAGLE / EAGLE3 / DFLASH / DSPARK；禁自适应、DSPARK 要求静态 ragged、禁 overlap plan stream |
-| LoRA + chunked prefill | **能** | 每个 chunk 都是一次新的 extend forward，`prepare_lora_batch` 每步重填 `LoRABatchInfo` |
-| LoRA + DP attention | **有条件** | backend 必须支持 DP attention、`--attn-dp-size == --tp-size`，且 adapter 必须 pinned |
-| LoRA + DoRA | **不能** | `validate_new_adapter` 直接拒绝 `use_dora` |
-| LoRA + CUDA Graph | **能** | decode graph 的 `weight_indices` 是静态 buffer，每步原地更新 |
+| 组合 | 结论 | 条件 | 依据 |
+|---|---|---|---|
+| LoRA + 前缀缓存 | **能** | `lora_id` 进 `extra_key` | 不同 adapter 不共享 KV 前缀（`req.py:443-452`） |
+| LoRA + 量化 | **有条件** | MoE 限 BF16/FP8/NVFP4 | dense 走 base `quant_method`；NVFP4 必须 `lora_marlin`（`lora_hook.py:180-235`） |
+| LoRA + 投机解码 | **有条件** | 仅 NGRAM/EAGLE3/DFLASH/DSPARK | draft 不带 adapter；禁自适应、DSPARK 非静态 ragged（`lora_hook.py:237-298`） |
+| LoRA + chunked prefill | **能** | 每 chunk 重填 batch_info | 每个 chunk 是一次新的 extend forward |
+| LoRA + DP attention | **有条件** | pinned；attn-dp == tp | backend 需支持 DP attention（`lora_manager.py:100-119`） |
+| LoRA + DoRA | **不能** | — | `validate_new_adapter` 拒绝 `use_dora`（`lora_manager.py:344-347`） |
+| LoRA + CUDA Graph | **能** | 静态 `weight_indices` | decode graph 每步只更新 buffer 内容 |
 
 前缀缓存的隔离值得展开。KV 里存的是"用 adapter 权重算出的 K/V"，所以两个不同
 adapter 的同一段文本绝不能共享 KV。代码没有在 radix tree 上做特殊标记，而是在
@@ -772,8 +779,8 @@ visual_tokens = 5476 / (2*2) = 1369
 token"：token 数只取决于 resize 后的边长，公式是
 `ceil(H/28) * ceil(W/28)`（边长已是 28 的倍数时就是整除）。
 
-对 KV 的影响可以直接算。以 Qwen2-VL-7B 的公开 config（28 层、4 个 KV head、
-head_dim 128）为例，bf16 下每个 token 的 KV 字节数是：
+对 KV 的影响可以直接算。以 Qwen2-VL-7B 的公开 config（`num_hidden_layers=28`、
+`num_key_value_heads=4`、`head_dim=128`）为例，bf16 下每个 token 的 KV 字节数是：
 
 ```text
 per_token = 2(K,V) * 28(层) * 4(head) * 128(dim) * 2(字节) = 57,344 B = 56 KiB
@@ -782,11 +789,10 @@ per_token = 2(K,V) * 28(层) * 4(head) * 128(dim) * 2(字节) = 57,344 B = 56 Ki
 
 一张图就占掉约 75 MiB 的 KV，相当于 1369 个文本 token。对延迟的影响分两段：
 
-- **TTFT**：多一次 ViT forward（约 5.5k patch 过 32 层）+ 1369 个 token 的 LM
-  prefill。ViT 是主要增量，且随图片数量线性增长。
-- **TPOT**：decode 每步的 KV 读取量与 batch 内 token 数成正比；图片把 context
-  拉长，间接抬高每步 attention 成本。单张图下 TPOT 变化不大，但并发多图时 KV
-  显存会显著压缩可并发的请求数。
+- **TTFT**：多一次 ViT forward（约 5.5k patch）+ 1369 个 token 的 LM prefill；
+  ViT 是主要增量，随图片数线性增长。
+- **TPOT**：KV 读取量随 context 拉长而增加；单图变化不大，并发多图会因 KV 显存
+  压缩可并发请求数。
 
 若开 EVS（`multimodal/evs/`）做视觉 token 剪枝，实际 token 数会小于 1369。
 
@@ -794,17 +800,14 @@ per_token = 2(K,V) * 28(层) * 4(head) * 128(dim) * 2(字节) = 57,344 B = 56 Ki
 
 - **encoder 失败**：processor 侧异常被包成请求级错误；EPD 下
   `_MultimodalInputProcessingError` 在入口 rank 广播，避免各 rank 状态不一致。
-- **特征搬运的生命周期**：CUDA IPC 的 buffer 由 `release_transport_proxies` 释放；
-  `prepare_mm_inputs` 在 prefill 结束后把 GPU 特征 offload 回 CPU（
-  `mm_utils.py:731-769`），给 chunked prefill 的后续 chunk 兜底——embedding cache
-  是 best-effort，miss 时要能重算。
-- **chunked prefill**：一个请求的 prefill 可能跨多个 batch，`embed_mm_inputs` 用
-  `extend_prefix_lens`/`extend_seq_lens` 只处理落在当前 chunk 内的占位符；若
-  embedding 长度与占位符数不一致，`_adjust_embedding_length` 会截断并 warning，
-  而不是静默错位（`mm_schedule.py:740-768`）。
-- **LoRA 池满**：`prepare_lora_batch` 找不到可淘汰的 slot 时抛 `ValueError`，
-  提示"活跃（pinned）adapter 数必须小于 `max_loras_per_batch`"。这是启动配置
-  错误，不是运行时可以恢复的状态。
+- **特征搬运的生命周期**：CUDA IPC buffer 由 `release_transport_proxies` 释放；
+  `prepare_mm_inputs` 在 prefill 后把 GPU 特征 offload 回 CPU（`mm_utils.py:731-769`），
+  给 chunked prefill 兜底。
+- **chunked prefill**：`embed_mm_inputs` 用 `extend_prefix_lens`/`extend_seq_lens`
+  只处理当前 chunk 内的占位符；长度不一致时 `_adjust_embedding_length` 截断并
+  warning（`mm_schedule.py:740-768`）。
+- **LoRA 池满**：找不到可淘汰的 slot 时抛 `ValueError`（pinned 数必须小于
+  `max_loras_per_batch`），属于启动配置错误。
 - **LoRA + CUDA Graph**：decode graph 的 `weight_indices` 是静态 buffer，每步原地
   写；adapter 集合变化只更新内容，不重新 capture。
 
@@ -815,7 +818,6 @@ per_token = 2(K,V) * 28(层) * 4(head) * 128(dim) * 2(字节) = 57,344 B = 56 Ki
 | `python/sglang/srt/multimodal/processors/base_processor.py` | 约 1700 行 | processor 基类、媒体加载、占位符展开、合并 |
 | `python/sglang/srt/multimodal/processors/` | 75 个文件 | 各模型族的 processor |
 | `python/sglang/srt/multimodal/cache/preprocess_cache.py` | 约 400 行 | 预处理缓存：字节计费 LRU + 单飞 |
-| `python/sglang/srt/multimodal/transport/feature_transport.py` | 约 150 行 | cpu / cuda_ipc / cuda_vmm 特征搬运 |
 | `python/sglang/srt/managers/mm_utils.py` | 890 行 | 占位符填充、mask、encoder 调用、embedding 拼接 |
 | `python/sglang/srt/managers/mm_schedule.py` | 约 900 行 | 按请求切 chunk、批量 encoder、mask |
 | `python/sglang/srt/managers/req_types.py` | 约 800 行 | `MultimodalDataItem`、`MultimodalInputs` |
@@ -863,24 +865,21 @@ per_token = 2(K,V) * 28(层) * 4(head) * 128(dim) * 2(字节) = 57,344 B = 56 Ki
 <details>
 <summary>参考答案</summary>
 
-1. HTTP → tokenizer 进程的 processor（解码媒体、展开占位符）→ ZMQ 送
-   `TokenizedGenerateReqInput.mm_inputs` → scheduler 入口 rank
-   `from_processor_output` 并广播 → worker 在 prefill 时 `embed_mm_inputs` 调
-   encoder → scatter 进 `input_embeds` → decoder。materialize 只在入口 rank。
+1. HTTP → processor（解码媒体、展开占位符）→ ZMQ 送 `mm_inputs` → scheduler 入口
+   rank `from_processor_output` 并广播 → worker 在 prefill 调 encoder → scatter 进
+   `input_embeds` → decoder。
 2. 前缀匹配只看 token id；统一 id 会让"同 prompt 不同图"命中同一段 KV，而复用的
    KV 是用另一张图算出来的。哈希哨兵让不同图从第一个占位符就分叉，同图仍可命中。
-3. 特征被 `wrap_object_fields_as_pickle` 换成共享内存/CUDA IPC 句柄，随
-   `mm_inputs` 走 ZMQ；worker 侧 `from_processor_output` 重建。`cpu` 模式特征在
-   主机内存、需要 H2D；`cuda_ipc`/`cuda_vmm` 让特征留在 GPU，省掉这次拷贝。
+3. 特征被 `wrap_object_fields_as_pickle` 换成 shm/CUDA IPC 句柄随 `mm_inputs`
+   传输；`cpu` 模式需 H2D，`cuda_ipc`/`cuda_vmm` 留在 GPU，省掉拷贝。
 4. 视觉 token 的 KV 已在 prefill 写入；decode 只需要文本位置。条件是
    `is_mm_extend = not decode and not target_verify and contains_mm_inputs()`。
 5. 输入形状与 key 都不同：decoder 图以 batch/token 数为 key，ViT 图以 patch 数 S
    与 `cu_seqlens` 分段为 key；共用既没有共同 key，也会互相撑大静态 buffer。
-6. 预处理缓存（CPU，内容摘要+fingerprint）、embedding 缓存（GPU/CPU 分页池，
-   内容身份，`ref_count` 引脚）、KV cache（token id + extra_key）。第二层用
-   `ref_count` 防止正在被引用的条目被淘汰。
+6. 预处理缓存（CPU，摘要+fingerprint）、embedding 缓存（分页池，内容身份，
+   `ref_count` 引脚）、KV cache（token id + extra_key）。
 7. `weight_indices` 长度 = batch 行数，每行是 slot（base 行是 base slot）；
-   `segments` 按 slot 排序后切段，`seg_idx` 是段偏移前缀和；`permutation` 是
+   `segments` 按 slot 排序后切段，`seg_indptr` 是段偏移前缀和；`permutation` 是
    "排序后行号 → 原始行号"。rank=0 的段表示 base，kernel 跳过 LoRA 增量。
 8. 投机：有条件（NGRAM/EAGLE/EAGLE3/DFLASH/DSPARK，`lora_hook.py:237-261`）；
    量化：有条件（MoE LoRA 只支持 unquantized/FP8/NVFP4）；前缀缓存：能，但

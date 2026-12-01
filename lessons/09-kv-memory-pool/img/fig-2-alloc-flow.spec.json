@@ -1,7 +1,7 @@
 {
   "type": "flow",
   "title": "一次分配 → 写入 → 释放 → 复用",
-  "subtitle": "KV 池只认 slot 号；树持有的是 slot 号切片，最后一次释放因此要等树先松手",
+  "subtitle": "KV 池只认 slot 号；树持有的是 slot 号切片，所以最后一次释放要等树先松手",
   "width": 1240,
   "stepHeight": 62,
   "actors": [
@@ -11,13 +11,13 @@
     {"id": "tree", "label": "RadixCache", "kind": "yellow", "sub": "value=slot 切片"}
   ],
   "steps": [
-    {"from": "sched", "to": "alloc", "label": "alloc_extend(prefix,seq)", "note": "本批需要 3 个新 page"},
+    {"from": "sched", "to": "alloc", "label": "alloc_extend", "note": "只为本批新 token 要页"},
     {"from": "alloc", "to": "sched", "label": "out_cache_loc", "note": "page 3 → slot 24..31", "color": "green"},
-    {"from": "sched", "to": "pool", "label": "set_kv_buffer(loc, k, v)", "note": "k_buffer[layer][loc] = k", "color": "blue"},
-    {"from": "sched", "to": "tree", "label": "checkpoint(req)", "note": "insert(key, value=slots)，树持一份引用"},
-    {"from": "tree", "to": "alloc", "label": "free_segment", "note": "树已有 → 请求自己那份重复 KV 立刻还", "color": "blue"},
+    {"from": "sched", "to": "pool", "label": "set_kv_buffer(loc)", "note": "k_buffer[L][loc] = k", "color": "blue"},
+    {"from": "sched", "to": "tree", "label": "checkpoint(req)", "note": "insert 后树持有这些 slot"},
+    {"from": "tree", "to": "alloc", "label": "free_segment", "note": "同批重复前缀才非空（通常空）", "color": "blue"},
     {"from": "sched", "to": "tree", "label": "release_kv_cache", "note": "free_kv_row + unlock"},
-    {"from": "tree", "to": "alloc", "label": "free(page ids)", "note": "page 3 进 free_pages，等下一次 alloc"},
-    {"from": "alloc", "to": "sched", "label": "alloc 再取到 page 3", "note": "旧内容不清理，直接覆盖写", "color": "green"}
+    {"from": "tree", "to": "alloc", "label": "free(page ids)", "note": "页进 free_pages 待复用"},
+    {"from": "alloc", "to": "sched", "label": "再次 alloc", "note": "取回 page 3，覆盖写", "color": "green"}
   ]
 }

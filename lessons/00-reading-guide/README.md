@@ -43,7 +43,7 @@ Python（含 `dataclass`、`asyncio`、`multiprocessing`）、PyTorch（`nn.Modu
 | 前端 DSL | SGLang language | 用 Python 写 prompt 程序的那层，`python/sglang/lang/` | `python/sglang/lang/ir.py` |
 | 基线 | baseline | 课程所有引用共同指向的 commit | `docs/source-map.md` |
 | 令牌管理器 | TokenizerManager | 负责 tokenize、模板、多模态预处理、投递请求的进程 | `srt/managers/tokenizer_manager.py:628` |
-| 调度器 | Scheduler | 每个 TP rank 一个，决定每步跑哪些请求 | `srt/managers/scheduler.py:516` |
+| 调度器 | Scheduler | 每个 `(pp_rank, tp_rank)` 一个，决定每步跑哪些请求 | `srt/managers/scheduler.py:516` |
 | 反分词管理器 | DetokenizerManager | 把 token id 增量还原成文本的进程 | `srt/managers/detokenizer_manager.py` |
 | 工作进程 | TpModelWorker | Scheduler 内部真正调用模型的组件（同进程） | `srt/managers/tp_worker.py:295` |
 | RadixAttention | RadixAttention | 用基数树组织 KV 前缀、让请求共享已算过的前缀 | `srt/mem_cache/radix_cache.py:282` |
@@ -168,7 +168,7 @@ spec 是 JSON，三种类型各有字段；完整格式与调色板见 `docs/dia
 主干调用链（按顺序读，箭头表示调用方向）：
 
 1. `http_server.py` 收请求
-2. `Engine.generate` 建请求并交给分词进程
+2. `serving_base.handle_request`（HTTP）或 `Engine.generate`（离线）建请求，交给 `tokenizer_manager.generate_request`
 3. `TokenizerManager` 分词后通过 ZMQ 投递
 4. `Scheduler.event_loop_overlap` 组批、发射
 5. `TpModelWorker` → `ModelRunner.forward`
@@ -218,10 +218,10 @@ SGLang 的类继承不深，复杂度在时序：一个调度步里谁先谁后�
 | 批处理 | 一个 batch 固定，跑完再换 | 请求随时进出，每步重新组 batch |
 | KV cache | 每请求一段连续显存 | 分页内存池 + 基数树共享前缀 |
 | 前缀复用 | 无 | RadixAttention：命中即复用 |
-| 进程 | 单进程 | HTTP / Tokenizer / Scheduler×TP / Detokenizer 多进程 |
+| 进程 | 单进程 | HTTP / Tokenizer / Scheduler×（TP×PP）/ Detokenizer 多进程 |
 | 调度 | Python `for` 循环 | 连续批处理 + chunked prefill + 重叠调度 |
 | 输出 | 一次返回整段 | 增量 token 流，边算边发 |
-| 性能手段 | 少 | 重叠调度、零开销 batch、CUDA Graph、量化、投机 |
+| 性能手段 | 少 | 重叠调度、RadixAttention 前缀共享、CUDA Graph、量化、投机 |
 
 一句话：`generate` 是"对一批张量做推理"，SGLang 是"对一组持续变化的请求做资源
 调度 + KV 复用"。
@@ -260,8 +260,9 @@ SGLang 的类继承不深，复杂度在时序：一个调度步里谁先谁后�
 把请求发给 `srt/`。读运行时只需要 `srt/`。
 
 **误读 2：一个 Scheduler 管所有卡。**
-实际：**每个 TP rank 一个 Scheduler 进程**，各自管自己的 worker；它们之间靠
-通信组同步，不是单点调度。
+实际：**每个 `(pp_rank, tp_rank)` 一个 Scheduler 进程**（`engine.py:930-970`
+是 `for pp_rank: for tp_rank:` 两层循环），各自管自己的 worker；它们之间靠通信组
+同步，不是单点调度。
 
 **误读 3：前缀缓存是"把 KV 存到磁盘"。**
 实际：RadixAttention 首先是把**显存里的 KV** 组织成基数树以便跨请求复用；
@@ -317,8 +318,9 @@ SGLang 仓库大，浅克隆在网络抖动时容易 `early EOF`；tarball 是�
 
 <details><summary>参考答案</summary>
 
-一张（一个 TP rank）。TP 的每个 rank 都有独立的 Scheduler 进程与 `TpModelWorker`，
-彼此通过通信组同步。
+一张（一个 `(pp_rank, tp_rank)` 组合）。TP 的每个 rank 都有独立的 Scheduler 进程与
+`TpModelWorker`；PP>1 时每个 stage 也有自己的 Scheduler，彼此通过通信组同步。
+所以 TP=8、PP=1 是 8 个，PP=2 是 16 个。
 
 </details>
 

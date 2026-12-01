@@ -1,83 +1,73 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="942" viewBox="0 0 1180 942" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif">
-<title>chunked prefill 的切分：同一份 2048 token 预算怎样在 3 个请求之间流转</title>
-<rect x="0" y="0" width="1180" height="942" rx="12" fill="#0e1118"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="772" viewBox="0 0 1180 772" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif">
+<title>chunked prefill 的预算与请求行：每步 2048 的额度，切给谁、谁在等</title>
+<rect x="0" y="0" width="1180" height="772" rx="12" fill="#0e1118"/>
 <defs>
 <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff7a3c"/></marker>
-<marker id="arrow-dim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#97a3b4"/></marker>
-<marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker>
 </defs>
-<text x="28" y="40" font-size="20" font-weight="650" fill="#e4e9f1">chunked prefill 的切分：同一份 2048 token 预算怎样在 3 个请求之间流转</text>
-<text x="28" y="64" font-size="12.5" fill="#97a3b4">对应正文“可算的例子”：chunked_prefill_size=2048，max_running_requests=2，page_size=1</text>
+<text x="28" y="40" font-size="20" font-weight="650" fill="#e4e9f1">chunked prefill 的预算与请求行：每步 2048 的额度，切给谁、谁在等</text>
+<text x="28" y="64" font-size="12.5" fill="#97a3b4">左侧每条 = 该调度步可用的 2048 token 预算（按比例切分）；右侧 = 三个请求的行占用与步末存活 KV。编号同正文 S1-S6。</text>
 <line x1="28" y1="78" x2="1152" y2="78" stroke="#2a3548" stroke-width="1"/>
-<line x1="97.875" y1="144" x2="97.875" y2="902" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
-<line x1="343.9375" y1="144" x2="343.9375" y2="902" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
-<line x1="590.0" y1="144" x2="590.0" y2="902" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
-<line x1="836.0625" y1="144" x2="836.0625" y2="902" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
-<line x1="1082.125" y1="144" x2="1082.125" y2="902" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
-<rect x="40.0" y="96" width="115.75" height="40" rx="9" fill="#0f2233" stroke="#58a6ff" stroke-width="1.2"/><text x="97.875" y="116.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#9ecbff" text-anchor="middle" dominant-baseline="central">waiting_queue</text>
-<rect x="289.4375" y="96" width="109.0" height="40" rx="9" fill="#2a2410" stroke="#d29922" stroke-width="1.2"/><text x="343.9375" y="116.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#f0d477" text-anchor="middle" dominant-baseline="central">chunked_reqs</text>
-<rect x="535.5" y="96" width="109.0" height="40" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="590.0" y="116.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">PrefillAdder</text>
-<rect x="778.1875" y="96" width="115.75" height="40" rx="9" fill="#2a1a12" stroke="#ff7a3c" stroke-width="1.2"/><text x="836.0625" y="116.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#ffb86b" text-anchor="middle" dominant-baseline="central">ScheduleBatch</text>
-<rect x="1030.125" y="96" width="104" height="40" rx="9" fill="#221530" stroke="#bc8cff" stroke-width="1.2"/><text x="1082.125" y="116.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#ddb6ff" text-anchor="middle" dominant-baseline="central">KV 池</text>
-<line x1="105.875" y1="168" x2="582.0" y2="168" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="282.61249999999995" y="143" width="122.65000000000006" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="343.9375" y="152.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">S1 取 A(3000 tok)</text>
-<line x1="105.875" y1="168" x2="582.0" y2="168" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="12.40s" begin="0.0s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="105.875" y="189" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">rem_chunk_tokens = 2048</text>
-<line x1="598.0" y1="228" x2="828.0625" y2="228" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="658.83625" y="203" width="108.39000000000004" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="713.03125" y="212.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">切 2048，余 952</text>
-<line x1="598.0" y1="228" x2="828.0625" y2="228" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="12.40s" begin="0.9s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="598.0" y="249" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">A 成为 chunked_req</text>
-<line x1="844.0625" y1="288" x2="1074.125" y2="288" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="919.04375" y="263" width="80.10000000000001" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="959.09375" y="272.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">alloc 2048</text>
-<line x1="844.0625" y1="288" x2="1074.125" y2="288" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="12.40s" begin="1.8s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="844.0625" y="309" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">A 已占 2048</text>
-<line x1="351.9375" y1="348" x2="582.0" y2="348" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="424.27375" y="323" width="85.39000000000001" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="466.96875" y="332.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">S2 A 续 952</text>
-<line x1="351.9375" y1="348" x2="582.0" y2="348" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="12.40s" begin="2.7s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="351.9375" y="369" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">prefix_len 已是 2048</text>
-<line x1="598.0" y1="408" x2="828.0625" y2="408" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="651.70625" y="383" width="122.65000000000003" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="713.03125" y="392.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">A 952 + B 切 1096</text>
-<line x1="598.0" y1="408" x2="828.0625" y2="408" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="12.40s" begin="3.6s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="598.0" y="429" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">本步正好用满 2048</text>
-<line x1="844.0625" y1="468" x2="1074.125" y2="468" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="919.04375" y="443" width="80.10000000000001" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="959.09375" y="452.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">alloc 2048</text>
-<line x1="844.0625" y1="468" x2="1074.125" y2="468" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="12.40s" begin="4.5s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="844.0625" y="489" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">A=3000，B=1096</text>
-<line x1="351.9375" y1="528" x2="582.0" y2="528" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="424.27375" y="503" width="85.39000000000001" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="466.96875" y="512.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">S3 B 续 404</text>
-<line x1="351.9375" y1="528" x2="582.0" y2="528" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="12.40s" begin="5.4s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="351.9375" y="549" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">C 无空闲行，未准入</text>
-<line x1="844.0625" y1="588" x2="1074.125" y2="588" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="922.14875" y="563" width="73.89000000000001" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="959.09375" y="572.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">alloc 404</text>
-<line x1="844.0625" y1="588" x2="1074.125" y2="588" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="12.40s" begin="6.3s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="844.0625" y="609" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">B=1500</text>
-<line x1="844.0625" y1="648" x2="1074.125" y2="648" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="909.72875" y="623" width="98.73000000000002" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="959.09375" y="632.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">S4 decode A,B</text>
-<line x1="844.0625" y1="648" x2="1074.125" y2="648" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="12.40s" begin="7.2s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="844.0625" y="669" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">alloc 2；A 完成释放 3001</text>
-<line x1="105.875" y1="708" x2="582.0" y2="708" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="298.1375" y="683" width="91.60000000000002" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="343.9375" y="692.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">S5 取 C(500)</text>
-<line x1="105.875" y1="708" x2="582.0" y2="708" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="12.40s" begin="8.1s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="105.875" y="729" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">A 释放出 1 行</text>
-<line x1="844.0625" y1="768" x2="1074.125" y2="768" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="922.14875" y="743" width="73.89000000000001" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="959.09375" y="752.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">alloc 500</text>
-<line x1="844.0625" y1="768" x2="1074.125" y2="768" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="12.40s" begin="9.0s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="844.0625" y="789" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">C=500</text>
-<line x1="844.0625" y1="828" x2="1074.125" y2="828" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
-<rect x="909.72875" y="803" width="98.73000000000002" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="959.09375" y="812.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">S6 decode B,C</text>
-<line x1="844.0625" y1="828" x2="1074.125" y2="828" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="12.40s" begin="9.9s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
-<text x="844.0625" y="849" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">alloc 2；B、C 完成</text>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="12.40s" begin="0.0s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M105.875,168 L582.0,168"/></circle>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="12.40s" begin="0.9s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M598.0,228 L828.0625,228"/></circle>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="12.40s" begin="1.8s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M844.0625,288 L1074.125,288"/></circle>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="12.40s" begin="2.7s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M351.9375,348 L582.0,348"/></circle>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="12.40s" begin="3.6s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M598.0,408 L828.0625,408"/></circle>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="12.40s" begin="4.5s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M844.0625,468 L1074.125,468"/></circle>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="12.40s" begin="5.4s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M351.9375,528 L582.0,528"/></circle>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="12.40s" begin="6.3s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M844.0625,588 L1074.125,588"/></circle>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="12.40s" begin="7.2s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M844.0625,648 L1074.125,648"/></circle>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="12.40s" begin="8.1s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M105.875,708 L582.0,708"/></circle>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="12.40s" begin="9.0s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M844.0625,768 L1074.125,768"/></circle>
-<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="12.40s" begin="9.9s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M844.0625,828 L1074.125,828"/></circle>
-<text x="40" y="926" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">每一段箭头就是一次真实的跨组件调用；圆点沿箭头移动 = 数据包。（动画每 12.4s 循环一次）</text>
+<text x="32" y="154" font-size="13" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="700" fill="#e4e9f1" text-anchor="start" dominant-baseline="central" opacity="1.0">S1</text>
+<text x="32" y="172" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#5f6b7d" text-anchor="start" dominant-baseline="central" opacity="1.0">累计 2048</text>
+<rect x="96" y="138" width="470" height="32" rx="6" fill="#1a2130" stroke="#2a3548" stroke-width="1" opacity="1.0"/>
+<rect x="96" y="138" width="470.0" height="32" rx="5" fill="#58a6ff" stroke="#58a6ff" stroke-width="1" opacity="0.26"/>
+<text x="331.0" y="154" font-size="11" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central" opacity="1.0">A 2048</text>
+<rect x="620" y="136" width="380" height="36" rx="6" fill="#141924" stroke="#2a3548" stroke-width="1" opacity="1.0"/>
+<text x="628" y="154" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#97a3b4" text-anchor="start" dominant-baseline="central" opacity="1.0">行：A</text>
+<text x="716" y="154" font-size="11.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="600" fill="#e4e9f1" text-anchor="start" dominant-baseline="central" opacity="1.0">存活 2 048</text>
+<text x="32" y="238" font-size="13" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="700" fill="#e4e9f1" text-anchor="start" dominant-baseline="central" opacity="1.0">S2</text>
+<text x="32" y="256" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#5f6b7d" text-anchor="start" dominant-baseline="central" opacity="1.0">累计 4096</text>
+<rect x="96" y="222" width="470" height="32" rx="6" fill="#1a2130" stroke="#2a3548" stroke-width="1" opacity="1.0"/>
+<rect x="96" y="222" width="218.4765625" height="32" rx="5" fill="#58a6ff" stroke="#58a6ff" stroke-width="1" opacity="0.26"/>
+<text x="205.23828125" y="238" font-size="11" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central" opacity="1.0">A 952</text>
+<rect x="314.4765625" y="222" width="251.5234375" height="32" rx="5" fill="#3fb950" stroke="#3fb950" stroke-width="1" opacity="0.26"/>
+<text x="440.23828125" y="238" font-size="11" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central" opacity="1.0">B 1096</text>
+<rect x="620" y="220" width="380" height="36" rx="6" fill="#0e1118" stroke="#2a3548" stroke-width="1" opacity="1.0"/>
+<text x="628" y="238" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#97a3b4" text-anchor="start" dominant-baseline="central" opacity="1.0">行：A,B</text>
+<text x="716" y="238" font-size="11.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="600" fill="#e4e9f1" text-anchor="start" dominant-baseline="central" opacity="1.0">存活 4 096</text>
+<text x="32" y="322" font-size="13" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="700" fill="#e4e9f1" text-anchor="start" dominant-baseline="central" opacity="1.0">S3</text>
+<text x="32" y="340" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#5f6b7d" text-anchor="start" dominant-baseline="central" opacity="1.0">累计 4500</text>
+<rect x="96" y="306" width="470" height="32" rx="6" fill="#1a2130" stroke="#2a3548" stroke-width="1" opacity="1.0"/>
+<rect x="96" y="306" width="92.71484375" height="32" rx="5" fill="#3fb950" stroke="#3fb950" stroke-width="1" opacity="0.26"/>
+<text x="142.357421875" y="322" font-size="11" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central" opacity="1.0">B 404</text>
+<text x="377.357421875" y="322" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#5f6b7d" text-anchor="middle" dominant-baseline="central" opacity="1.0">空闲 1644</text>
+<rect x="620" y="304" width="380" height="36" rx="6" fill="#141924" stroke="#2a3548" stroke-width="1" opacity="1.0"/>
+<text x="628" y="322" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#97a3b4" text-anchor="start" dominant-baseline="central" opacity="1.0">行：A,B</text>
+<text x="716" y="322" font-size="11.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="600" fill="#e4e9f1" text-anchor="start" dominant-baseline="central" opacity="1.0">存活 4 500</text>
+<text x="830" y="322" font-size="10.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" fill="#f85149" text-anchor="start" dominant-baseline="central" opacity="1.0">C 等待：无空闲行 ✕</text>
+<text x="32" y="406" font-size="13" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="700" fill="#e4e9f1" text-anchor="start" dominant-baseline="central" opacity="1.0">S4</text>
+<text x="32" y="424" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#5f6b7d" text-anchor="start" dominant-baseline="central" opacity="1.0">累计 4502</text>
+<rect x="96" y="390" width="470" height="32" rx="6" fill="#1a2130" stroke="#2a3548" stroke-width="1" opacity="1.0"/>
+<text x="331.0" y="406" font-size="10.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" fill="#97a3b4" text-anchor="middle" dominant-baseline="central" opacity="1.0">decode 步：不占 prefill 预算，只分配 2 个槽位</text>
+<rect x="620" y="388" width="380" height="36" rx="6" fill="#0e1118" stroke="#2a3548" stroke-width="1" opacity="1.0"/>
+<text x="628" y="406" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#97a3b4" text-anchor="start" dominant-baseline="central" opacity="1.0">行：A,B</text>
+<text x="716" y="406" font-size="11.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="600" fill="#e4e9f1" text-anchor="start" dominant-baseline="central" opacity="1.0">存活 1 501</text>
+<text x="32" y="490" font-size="13" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="700" fill="#e4e9f1" text-anchor="start" dominant-baseline="central" opacity="1.0">S5</text>
+<text x="32" y="508" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#5f6b7d" text-anchor="start" dominant-baseline="central" opacity="1.0">累计 5002</text>
+<rect x="96" y="474" width="470" height="32" rx="6" fill="#1a2130" stroke="#2a3548" stroke-width="1" opacity="1.0"/>
+<rect x="96" y="474" width="114.74609375" height="32" rx="5" fill="#bc8cff" stroke="#bc8cff" stroke-width="1" opacity="0.26"/>
+<text x="153.373046875" y="490" font-size="11" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central" opacity="1.0">C 500</text>
+<text x="388.373046875" y="490" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#5f6b7d" text-anchor="middle" dominant-baseline="central" opacity="1.0">空闲 1548</text>
+<rect x="620" y="472" width="380" height="36" rx="6" fill="#141924" stroke="#2a3548" stroke-width="1" opacity="1.0"/>
+<text x="628" y="490" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#97a3b4" text-anchor="start" dominant-baseline="central" opacity="1.0">行：B,C</text>
+<text x="716" y="490" font-size="11.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="600" fill="#e4e9f1" text-anchor="start" dominant-baseline="central" opacity="1.0">存活 2 001</text>
+<text x="32" y="574" font-size="13" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="700" fill="#e4e9f1" text-anchor="start" dominant-baseline="central" opacity="1.0">S6</text>
+<text x="32" y="592" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#5f6b7d" text-anchor="start" dominant-baseline="central" opacity="1.0">累计 5004</text>
+<rect x="96" y="558" width="470" height="32" rx="6" fill="#1a2130" stroke="#2a3548" stroke-width="1" opacity="1.0"/>
+<text x="331.0" y="574" font-size="10.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" fill="#97a3b4" text-anchor="middle" dominant-baseline="central" opacity="1.0">decode 步：不占 prefill 预算，只分配 2 个槽位</text>
+<rect x="620" y="556" width="380" height="36" rx="6" fill="#0e1118" stroke="#2a3548" stroke-width="1" opacity="1.0"/>
+<text x="628" y="574" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="500" fill="#97a3b4" text-anchor="start" dominant-baseline="central" opacity="1.0">行：B,C</text>
+<text x="716" y="574" font-size="11.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="600" fill="#e4e9f1" text-anchor="start" dominant-baseline="central" opacity="1.0">存活 0</text>
+<text x="620" y="114" font-size="11" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" fill="#97a3b4" text-anchor="start" dominant-baseline="central" opacity="1.0">请求行与步末存活（KV token）</text>
+<text x="620" y="642" font-size="10.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" fill="#ffb86b" text-anchor="start" dominant-baseline="central" opacity="1.0">峰值 4 502 = S4 释放 A 之前（A 3 001 + B 1 501）；释放 A 后为 1 501。</text>
+<text x="620" y="662" font-size="10.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" fill="#97a3b4" text-anchor="start" dominant-baseline="central" opacity="1.0">累计 5 004 只是各步分配之和，不对应任何时刻的占用。</text>
+<rect x="96" y="692" width="14" height="12" rx="3" fill="#58a6ff" stroke="#58a6ff" stroke-width="1" opacity="0.3"/>
+<text x="118" y="698" font-size="10.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" fill="#97a3b4" text-anchor="start" dominant-baseline="central" opacity="1.0">A</text>
+<rect x="246" y="692" width="14" height="12" rx="3" fill="#3fb950" stroke="#3fb950" stroke-width="1" opacity="0.3"/>
+<text x="268" y="698" font-size="10.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" fill="#97a3b4" text-anchor="start" dominant-baseline="central" opacity="1.0">B</text>
+<rect x="396" y="692" width="14" height="12" rx="3" fill="#bc8cff" stroke="#bc8cff" stroke-width="1" opacity="0.3"/>
+<text x="418" y="698" font-size="10.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" fill="#97a3b4" text-anchor="start" dominant-baseline="central" opacity="1.0">C</text>
+<rect x="546" y="692" width="14" height="12" rx="3" fill="#5f6b7d" stroke="#5f6b7d" stroke-width="1" opacity="0.3"/>
+<text x="568" y="698" font-size="10.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" fill="#97a3b4" text-anchor="start" dominant-baseline="central" opacity="1.0">空闲预算</text>
+<text x="96" y="726" font-size="10.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" fill="#97a3b4" text-anchor="start" dominant-baseline="central" opacity="1.0">每步的行占用：S1-S3 是 A、B 两行（满）；S4 末 A 释放后只剩 B；S5 起 B、C 两行。</text>
 </svg>

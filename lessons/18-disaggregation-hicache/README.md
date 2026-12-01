@@ -130,8 +130,10 @@ class DisaggregationMode(Enum):
 
 一个最小的两实例部署是：prefill 实例 `--disaggregation-mode prefill`（默认在
 8998 端口起 bootstrap 服务），decode 实例 `--disaggregation-mode decode`，前面
-放 `sgl-router`，把两个实例的 URL 一起交给它。router 启动后读每个实例的 role
-和 bootstrap 端口；请求进来时，router 把同一个请求分别发给 P 和 D，并注入同一组
+放 `sgl-router`，把两个实例的 URL 一起交给它。router 注册 worker 时拉取每个实例
+的 `/server_info`，从 `disaggregation_mode` 与 `disaggregation_bootstrap_port`
+判断 role 和 bootstrap 端口（`sgl-router/src/workers/introspect.rs:197-205`、
+`421-425`）。请求进来时，router 把同一个请求分别发给 P 和 D，并注入同一组
 `bootstrap_host`/`bootstrap_port`/`bootstrap_room`。客户端看到的响应来自 decode，
 prefill 的那一份响应只用于失败检测（`sgl-router/src/server/routes/chat/forward.rs:215-235`
 与同文件 `856-884`）。
@@ -156,7 +158,7 @@ prefill 的那一份响应只用于失败检测（`sgl-router/src/server/routes/
 
 ### 2.1 `KVArgs`：一次传输的地址空间清单
 
-`python/sglang/srt/disaggregation/base/conn.py:64-181` 定义了 `KVArgs`。它不是
+`python/sglang/srt/disaggregation/base/conn.py:64-150` 定义了 `KVArgs`。它不是
 "一个请求的参数"，而是**本 rank 的 KV 内存布局说明书**，由 prefill 和 decode
 各自构造，再通过 bootstrap 交换拓扑后对齐。关键字段：
 
@@ -179,7 +181,7 @@ prefill 的那一份响应只用于失败检测（`sgl-router/src/server/routes/
 
 ### 2.2 `KVPoll`：五态传输状态机
 
-`python/sglang/srt/disaggregation/base/conn.py:153-158`：
+`python/sglang/srt/disaggregation/base/conn.py:153-157`：
 
 ```python
 class KVPoll:
@@ -230,13 +232,6 @@ class BootstrapRoom(msgspec.Struct):
 2. **成功要先"落定"再通知**。`conclude` 先把 `concluded=True`，然后才允许
    `close`；这样 decode 收到 Success 后立刻复发的新请求不会挤进旧房间
    （`python/sglang/srt/disaggregation/common/bootstrap.py:117-132`、`149-177`）。
-3. **失败留墓碑**。房间关闭时如果曾经失败，会保留一个 `expires_at` 有限的
-   墓碑，防止迟到的端点永远等下去（`python/sglang/srt/disaggregation/common/bootstrap.py:168-177`）。
-
-`room` 由 router 生成（`generate_room_id()`），prefill 和 decode 拿到的是同一个
-整数。它不是"连接 id"，也不是"请求 id"——请求 id 在两侧可以不同，room 才是传输
-层的会合键。
-
 ### 2.4 两个队列：prefill 侧与 decode 侧的生命周期
 
 - `PrefillBootstrapQueue`（`python/sglang/srt/disaggregation/prefill.py:276`）：请求先在这里等 decode 的 metadata，
@@ -247,7 +242,8 @@ class BootstrapRoom(msgspec.Struct):
   到达；到达后进 `waiting_queue` 参与 decode 调度。
 
 `SchedulerReqTimeStats` 的类注释把这两条链路写得很清楚
-（`python/sglang/srt/observability/req_time_stats.py:677-684`）：
+（`python/sglang/srt/observability/req_time_stats.py:677-684`；第 19 章
+[§1.1](../19-observability/README.md) 从指标角度复用了这张图）：
 
 ```python
     Unified: wait_queue -> forward -> completion
@@ -295,8 +291,10 @@ class BootstrapRoom(msgspec.Struct):
                 req.time_stats.set_decode_prealloc_queue_entry_time()
 ```
 
-注意三个分支都先调 `_prefetch_kvcache(req)`：HiCache 的 L3 预取在**进入队列
-之前**发起，prefill 计算因此可以和预取重叠，这是 HiCache 与 PD 的接缝。
+注意只有 unified 与 prefill 两个分支在入队前调 `_prefetch_kvcache(req)`；decode
+分支不调，它的 L3 预取在准入检查通过之后、目标页分配之前，由 decode 的 HiCache mixin 发起
+（`python/sglang/srt/disaggregation/decode_hicache_mixin.py:124-160` 的
+`_start_hicache_prefetch`）。两边都在真正用到这些页之前发起预取。
 
 ### 3.2 prefill：先登记房间，再等 decode 的目标地址
 
@@ -392,7 +390,10 @@ poll 所有在传请求，把 `Success`/`Failed` 的请求移出队列；对仍�
 两条规则值得记住：
 
 1. **非最后一个 chunk 必须页对齐**。`end_idx - end_idx % page_size` 把不足一页
-   的尾巴留到下一次发送，避免 decode 收到一个"半页"却无法释放或复用。
+   的尾巴留到下一次发送。decode 的分配器以页为最小单位：`free_segment` 要求
+   `start_pos % page_size == 0` 并按 `free_index[::page_size]` 整页归还
+   （`python/sglang/srt/mem_cache/allocator/paged.py:378-390`），半页既不能单独
+   归还，也不能被下一次分配复用。
 2. **staging 模式还必须按 grid 对齐**。开启 `SGLANG_DISAGG_STAGING_BUFFER`
    后，发送端先把页聚到一块 staging buffer，再一次性写给远端；这要求 chunk 的
    位置在预取网格上可预测（`common/staging_buffer.py:388` 起）。
@@ -563,8 +564,8 @@ decode completion signaling stay in the protocol.
 ```
 
 `Transport` 的接口只有 `register`、`deregister`、`write`、`status`、`close`，
-`write` 接收 `(src, dst, ranges)` 三元组，`ranges` 是 `(src_offset, dst_offset,
-length)` 的二维数组（`python/sglang/srt/disaggregation/transport/base.py:66-88`）。`Status` 只有
+`write` 接收 `(remote, src, dst, ranges)`：`remote` 是对端注册时拿到的句柄，
+`ranges` 是 `(src_offset, dst_offset, length)` 的二维数组（`python/sglang/srt/disaggregation/transport/base.py:66-88`）。`Status` 只有
 `PENDING`/`DONE`/`FAILED`，且 `DONE` 的语义是"所有字节都已落盘且没有在途"，
 `FAILED` 的语义是"在 T_err 内不再碰内存"。这两个界是上层做内存复用/释放的
 依据——不是"大概完成了"。
@@ -579,14 +580,12 @@ length)` 的二维数组（`python/sglang/srt/disaggregation/transport/base.py:6
 | Ascend | HCCL/HDC | NPU | `disaggregation/ascend/` |
 | fake | 不传 | 单元测试、CI 的快速通路 | `disaggregation/fake/` |
 
-`fake` 后端值得单独说：`FAKE_BOOTSTRAP_HOST = "2.2.2.2"`（`python/sglang/srt/disaggregation/mode.py:5`），
-`_is_fake_transfer` 为真时 receiver 直接 `init(0)`，不发网络请求。它让
-`test/registered/disaggregation/` 里的大量测试可以在没有 RDMA 的机器上跑通协议
-逻辑。这不是"简化版生产实现"，而是测试替身。
+`fake` 后端（`FAKE_BOOTSTRAP_HOST = "2.2.2.2"`，`python/sglang/srt/disaggregation/mode.py:5`）
+让 `test/registered/disaggregation/` 的协议测试在没有 RDMA 的机器上也能跑，是测试替身。
 
 ### 4.4 `srt/connector/` 是另一件事
 
-`srt/connector/` 只有 10 个文件、618 行，抽象的是**模型权重/文件的来源**：
+`srt/connector/` 只有 10 个文件、718 行（`find … -type f | xargs wc -l`），抽象的是**模型权重/文件的来源**：
 `BaseConnector` 提供 `pull_files`/`get_local_dir`，`BaseFileConnector` 提供
 `glob`，`BaseKVConnector` 提供 `get/set/list`（`python/sglang/srt/connector/base_connector.py:13-97`），
 实现有 HF、S3、Azure、Redis、remote instance。它和 PD 的 KV 传输没有调用关系。
@@ -753,7 +752,8 @@ $$
 
 ### 6.2 传输时间
 
-4k token = 512 MiB = 4,294,967,296 bit。不同链路的理论下界：
+图 18-2 里那条 "RDMA 写入目标页" 的箭头，传的就是下面这个数：4k token =
+512 MiB = 4,294,967,296 bit。不同链路的理论下界：
 
 | 链路 | 有效带宽 | 512 MiB 传输时间 |
 |---|---|---|
@@ -794,8 +794,8 @@ decode 每 token 的计算量约 `2 × N_params = 16 GFLOP`，但瓶颈是显存
 - 拆：218 ms + 10–43 ms + 1.1 s。400 Gbps 下额外约 10 ms（占 1.3 s 的 1%）；
   25 GbE 下额外 173 ms，不可忽略。
 
-所以 PD 的收益取决于三个比值：prompt/输出长度、decode batch 对权重读取的摊薄、
-互联带宽。长 prompt + 短输出（RAG、摘要）受益最大；短 prompt + 长输出要谨慎。
+所以 PD 的收益取决于 prompt/输出长度、batch 摊薄与互联带宽；长 prompt + 短输出
+（RAG、摘要）受益最大，短 prompt + 长输出要谨慎。
 
 ## 七、边界、并发与错误路径
 
@@ -823,10 +823,10 @@ device 或等待。该阈值默认 1.0，即**默认不启用**。
 - 一个 room 同时只能有一个请求（2.3 节）；room 复用必须等 `close`。
 - decode 的 metadata buffer 下标是有限资源（`ReqToMetadataIdxAllocator`）；
   泄漏会让后续请求永远等不到 buffer。
-- PP > 1 时 prefill 每个 stage 都要参与 poll，`poll_and_all_reduce_prefill_pp`
-  按 MIN 合并各 stage 结论；decode 侧靠 `pp_good_rids`/`pp_bad_rids` 达成共识。
-- 运行时角色切换要求后端实现 `teardown()` 且 `supports_role_switch=True`
-  （`python/sglang/srt/disaggregation/base/conn.py:188-200`）；否则拒绝切换，而不是半途释放。
+- PP > 1 时 `poll_and_all_reduce_prefill_pp`（`python/sglang/srt/disaggregation/utils.py:126-186`）
+  按 MIN 合并各 stage；decode 侧靠 `pp_good_rids`/`pp_bad_rids` 共识
+  （`python/sglang/srt/disaggregation/decode.py:1468-1519`）。
+- 角色切换要求后端实现 `teardown()` 且 `supports_role_switch=True`（`python/sglang/srt/disaggregation/base/conn.py:188-200`）。
 
 ## 源码坐标
 

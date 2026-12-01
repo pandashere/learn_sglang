@@ -77,7 +77,7 @@ http://localhost:8000/?panel=off&doc=lessons/08-radix-cache/README.md
 
 本课程不使用字符画。全部结构图/流程图由 `tools/diagram.py` 生成 SVG：
 
-- `flow`：数据流时序图，圆点沿箭头移动，表示数据在组件间流动（动画）；
+- `flow`：数据流时序图，圆点沿箭头移动，表示数据在组件间流动（54 张图里 23 张动画）；
 - `arch`：分层/组件图（静态）；
 - `tree`：树结构（Radix tree、调度队列等）。
 

@@ -1,118 +1,47 @@
 {
   "type": "arch",
   "title": "采样链路的 host / device 分工",
-  "subtitle": "参数解析、grammar 匹配、停止判定在 CPU；mask、penalty、softmax 与抽样在 GPU",
+  "subtitle": "参数解析、grammar 匹配在 CPU；mask、penalty、softmax 与抽样在 GPU；输出侧再回 CPU",
   "width": 1240,
   "rows": [
     {
-      "label": "host (CPU)",
+      "label": "host · 输入侧",
       "height": 56,
       "nodes": [
-        {
-          "id": "params",
-          "label": "SamplingParams 解析",
-          "kind": "blue"
-        },
-        {
-          "id": "grammar_cpu",
-          "label": "xgrammar matcher",
-          "kind": "purple"
-        },
-        {
-          "id": "bias_cpu",
-          "label": "logit_bias 解析",
-          "kind": "ghost"
-        },
-        {
-          "id": "stop",
-          "label": "Req stop 判定",
-          "kind": "accent"
-        },
-        {
-          "id": "detok",
-          "label": "DetokenizerManager",
-          "kind": "green"
-        }
+        {"id": "params", "label": "SamplingParams 解析", "kind": "blue"},
+        {"id": "grammar_cpu", "label": "xgrammar matcher", "kind": "purple"},
+        {"id": "bias_cpu", "label": "logit_bias 解析", "kind": "ghost"}
       ]
     },
     {
       "label": "device (GPU)",
       "height": 56,
       "nodes": [
-        {
-          "id": "penalty",
-          "label": "PenaltyTables",
-          "kind": "accent"
-        },
-        {
-          "id": "mask",
-          "label": "GrammarMask.apply",
-          "kind": "purple"
-        },
-        {
-          "id": "bias",
-          "label": "LogitBiasStore",
-          "kind": "accent"
-        },
-        {
-          "id": "sampler",
-          "label": "Sampler",
-          "kind": "green"
-        },
-        {
-          "id": "logprobs",
-          "label": "logprobs / top-k",
-          "kind": "yellow"
-        }
+        {"id": "penalty", "label": "PenaltyTables", "kind": "accent"},
+        {"id": "mask", "label": "GrammarMask.apply", "kind": "purple"},
+        {"id": "bias", "label": "LogitBiasStore", "kind": "accent"},
+        {"id": "sampler", "label": "Sampler", "kind": "green"},
+        {"id": "logprobs", "label": "logprobs / top-k", "kind": "yellow"}
+      ]
+    },
+    {
+      "label": "host · 输出侧",
+      "height": 56,
+      "nodes": [
+        {"id": "stop", "label": "Req stop 判定", "kind": "accent"},
+        {"id": "detok", "label": "DetokenizerManager", "kind": "green"}
       ]
     }
   ],
   "links": [
-    {
-      "from": "params",
-      "to": "penalty",
-      "label": "参数表 H2D"
-    },
-    {
-      "from": "grammar_cpu",
-      "to": "mask",
-      "label": "bitmask H2D"
-    },
-    {
-      "from": "bias_cpu",
-      "to": "bias",
-      "label": "entries H2D"
-    },
-    {
-      "from": "penalty",
-      "to": "mask",
-      "label": "penalty 后"
-    },
-    {
-      "from": "mask",
-      "to": "bias",
-      "label": "mask 后"
-    },
-    {
-      "from": "bias",
-      "to": "sampler",
-      "label": "biased logits"
-    },
-    {
-      "from": "sampler",
-      "to": "logprobs",
-      "label": "log(probs)"
-    },
-    {
-      "from": "sampler",
-      "to": "stop",
-      "label": "BatchTokenIDOut"
-    },
-    {
-      "from": "sampler",
-      "to": "detok",
-      "label": "output",
-      "color": "green"
-    }
+    {"from": "params", "to": "penalty", "label": "参数表 H2D"},
+    {"from": "grammar_cpu", "to": "mask", "label": "bitmask H2D"},
+    {"from": "bias_cpu", "to": "bias", "label": "entries H2D"},
+    {"from": "penalty", "to": "mask", "label": "penalty 后"},
+    {"from": "mask", "to": "bias", "label": "mask 后"},
+    {"from": "bias", "to": "sampler", "label": "biased logits"},
+    {"from": "sampler", "to": "logprobs", "label": "log(probs)"},
+    {"from": "sampler", "to": "stop", "label": "BatchTokenIDOutput"},
+    {"from": "sampler", "to": "detok", "label": "output", "color": "green"}
   ]
 }

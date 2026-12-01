@@ -1,26 +1,29 @@
 {
   "type": "arch",
-  "title": "KV 内存池的三层布局",
-  "subtitle": "请求表存 slot 号；分配器管 page 空闲表；K/V 缓冲每层一份，T = size + page_size",
+  "title": "KV 内存池的三层布局与每 token 字节链",
+  "subtitle": "D=128、H=8 个 KV 头、bf16(2 B)、32 层；T = size + page_size；一行 = 4 B × row_width",
   "width": 1240,
   "rows": [
+    {"label": "index (请求侧)", "nodes": [
+      {"id": "reqtab", "label": "req_to_token[rows][pos]", "mono": true, "sub": "int32 · 一行 4 B × row_width · 32k ctx ≈ 128 KB"}
+    ]},
     {"label": "allocator", "nodes": [
       {"id": "freepages", "label": "free_pages: page id (int64)"},
-      {"id": "ocl", "label": "out_cache_loc", "kind": "accent"}
-    ]},
-    {"label": "index", "nodes": [
-      {"id": "reqtab", "label": "req_to_token[rows][pos]", "mono": true},
-      {"id": "row", "label": "一行 = 一个请求", "kind": "ghost"}
+      {"id": "ocl", "label": "out_cache_loc: slot id", "kind": "accent", "sub": "page_id × page_size + 页内偏移"}
     ]},
     {"label": "kv pool (per layer)", "nodes": [
-      {"id": "kbuf", "label": "k_buffer[L] (T, H, D)", "kind": "green"},
-      {"id": "vbuf", "label": "v_buffer[L] (T, H, D_v)", "kind": "green"}
+      {"id": "kbuf", "label": "k_buffer[L] (T, H, D)", "kind": "green", "sub": "K: 8 × 128 × 2 B = 2 KiB/token/层"},
+      {"id": "vbuf", "label": "v_buffer[L] (T, H, D_v)", "kind": "green", "sub": "V: 同形，也是 2 KiB/token/层"}
+    ]},
+    {"label": "per-token bytes", "nodes": [
+      {"id": "cell", "label": "cell_size = (2 + 2) KiB × 32 层", "kind": "yellow", "sub": "= 128 KiB/token = 131 072 B"}
     ]}
   ],
   "links": [
+    {"from": "reqtab", "to": "ocl", "label": "row[pos] 存的就是 slot", "color": "blue", "dashed": true},
     {"from": "freepages", "to": "ocl", "label": "alloc()"},
-    {"from": "ocl", "to": "reqtab", "label": "write 进 row", "color": "blue"},
-    {"from": "ocl", "to": "vbuf", "label": "loc 就是行号", "color": "green"},
-    {"from": "reqtab", "to": "kbuf", "label": "attention 按行读", "color": "dim", "dashed": true}
+    {"from": "ocl", "to": "kbuf", "label": "同一个 loc 索引 K 与 V", "color": "green"},
+    {"from": "kbuf", "to": "cell", "label": "K 侧", "color": "green"},
+    {"from": "vbuf", "to": "cell", "label": "V 侧", "color": "green"}
   ]
 }

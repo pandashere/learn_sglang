@@ -1,60 +1,188 @@
 {
   "type": "arch",
   "title": "图 5-1 参数从输入到运行时组件",
-  "subtitle": "CLI / --config / Engine(kwargs) → ServerArgs 字段 → resolve_once → publish → 四个组件各自读自己的命名空间",
+  "subtitle": "CLI / --config / Engine(kwargs) → ServerArgs 记录 → 解析 → 发布 → 四个组件各读自己的命名空间",
   "width": 1240,
   "rows": [
-    {"label": "input", "nodes": [
-      {"id": "cli", "label": "sglang serve ...", "kind": "blue"},
-      {"id": "module", "label": "python -m sglang.launch_server", "kind": "blue"},
-      {"id": "yaml", "label": "--config x.yaml", "kind": "blue"},
-      {"id": "engine", "label": "Engine(**kwargs)", "kind": "blue"}
-    ]},
-    {"label": "raw record", "nodes": [
-      {"id": "prepare", "label": "prepare_server_args()", "kind": "accent"},
-      {"id": "serverargs", "label": "ServerArgs（未解析）", "kind": "accent", "bold": true}
-    ]},
-    {"label": "arg_groups/fields/*.py（22 个命名空间）", "nodes": [
-      {"id": "f_model", "label": "model", "mono": true},
-      {"id": "f_parallel", "label": "parallel", "mono": true},
-      {"id": "f_schedule", "label": "schedule", "mono": true},
-      {"id": "f_memory", "label": "memory", "mono": true},
-      {"id": "f_exec", "label": "exec", "mono": true},
-      {"id": "f_spec", "label": "spec", "mono": true},
-      {"id": "f_serving", "label": "serving", "mono": true},
-      {"id": "f_mm", "label": "mm", "mono": true}
-    ]},
-    {"label": "resolve_once()", "nodes": [
-      {"id": "pipeline", "label": "run_resolution_pipeline()", "kind": "purple"},
-      {"id": "hooks", "label": "arg_groups/*_hook.py", "kind": "purple"},
-      {"id": "declare", "label": "declare_resolution()", "kind": "purple", "mono": true}
-    ]},
-    {"label": "publish()", "nodes": [
-      {"id": "publish", "label": "runtime_context.publish(role=...)", "kind": "green", "bold": true},
-      {"id": "bags", "label": "get_model() / get_schedule() / get_parallel()", "kind": "green", "mono": true}
-    ]},
-    {"label": "components", "nodes": [
-      {"id": "http", "label": "HTTP server"},
-      {"id": "tm", "label": "TokenizerManager"},
-      {"id": "sched", "label": "Scheduler"},
-      {"id": "mr", "label": "ModelRunner", "kind": "yellow"}
-    ]}
+    {
+      "label": "input",
+      "nodes": [
+        {
+          "id": "cli",
+          "label": "sglang serve",
+          "kind": "blue"
+        },
+        {
+          "id": "yaml",
+          "label": "--config x.yaml",
+          "kind": "blue"
+        },
+        {
+          "id": "engine",
+          "label": "Engine(**kwargs)",
+          "kind": "blue"
+        }
+      ]
+    },
+    {
+      "label": "record",
+      "nodes": [
+        {
+          "id": "prepare",
+          "label": "prepare_server_args()",
+          "kind": "accent"
+        },
+        {
+          "id": "sa",
+          "label": "ServerArgs 未解析",
+          "kind": "accent",
+          "bold": true
+        }
+      ]
+    },
+    {
+      "label": "fields",
+      "nodes": [
+        {
+          "id": "fields",
+          "label": "arg_groups/fields/ 22 个命名空间",
+          "mono": true
+        }
+      ]
+    },
+    {
+      "label": "resolve",
+      "nodes": [
+        {
+          "id": "pipe",
+          "label": "run_resolution_pipeline()",
+          "kind": "purple"
+        },
+        {
+          "id": "hooks",
+          "label": "*_hook.py × 40",
+          "kind": "purple"
+        }
+      ]
+    },
+    {
+      "label": "publish",
+      "nodes": [
+        {
+          "id": "pub",
+          "label": "publish(role=…)",
+          "kind": "green"
+        },
+        {
+          "id": "bags",
+          "label": "get_schedule() 等命名空间包",
+          "kind": "green",
+          "bold": true
+        }
+      ]
+    },
+    {
+      "label": "components",
+      "nodes": [
+        {
+          "id": "http",
+          "label": "HTTP server"
+        },
+        {
+          "id": "tm",
+          "label": "TokenizerManager"
+        },
+        {
+          "id": "sched",
+          "label": "Scheduler"
+        },
+        {
+          "id": "mr",
+          "label": "ModelRunner",
+          "kind": "yellow"
+        }
+      ]
+    }
   ],
   "links": [
-    {"from": "cli", "to": "prepare", "label": "argv"},
-    {"from": "module", "to": "prepare", "label": "argv", "color": "dim"},
-    {"from": "yaml", "to": "prepare", "label": "merge", "color": "dim", "dashed": true},
-    {"from": "engine", "to": "serverargs", "label": "字段展开", "color": "blue"},
-    {"from": "prepare", "to": "serverargs"},
-    {"from": "serverargs", "to": "pipeline", "label": "resolve_once()"},
-    {"from": "pipeline", "to": "hooks", "label": "按依赖顺序", "color": "purple"},
-    {"from": "hooks", "to": "declare", "label": "带来源的写入", "color": "purple", "dashed": true},
-    {"from": "serverargs", "to": "publish", "label": "输入快照 → 解析结果", "color": "green"},
-    {"from": "publish", "to": "bags", "label": "投影", "color": "green"},
-    {"from": "bags", "to": "tm", "label": "role=tokenizer", "color": "green", "dashed": true},
-    {"from": "bags", "to": "sched", "label": "role=scheduler", "color": "green", "dashed": true},
-    {"from": "sched", "to": "mr", "label": "构造实参", "color": "yellow"},
-    {"from": "bags", "to": "http", "label": "get_serving()", "color": "dim", "dashed": true},
-    {"from": "serverargs", "to": "f_model", "label": "defstruct 合并字段", "color": "dim", "dashed": true}
+    {
+      "from": "cli",
+      "to": "prepare",
+      "label": "argv"
+    },
+    {
+      "from": "yaml",
+      "to": "prepare",
+      "label": "合并",
+      "color": "dim"
+    },
+    {
+      "from": "engine",
+      "to": "sa",
+      "label": "kwargs",
+      "color": "blue"
+    },
+    {
+      "from": "prepare",
+      "to": "sa",
+      "label": "from_cli_args"
+    },
+    {
+      "from": "sa",
+      "to": "fields",
+      "label": "",
+      "color": "dim",
+      "dashed": true
+    },
+    {
+      "from": "sa",
+      "to": "pipe",
+      "label": ""
+    },
+    {
+      "from": "pipe",
+      "to": "hooks",
+      "color": "purple",
+      "label": "按序"
+    },
+    {
+      "from": "pipe",
+      "to": "pub",
+      "label": "投影",
+      "color": "green",
+      "dashed": true
+    },
+    {
+      "from": "pub",
+      "to": "bags",
+      "color": "green"
+    },
+    {
+      "from": "bags",
+      "to": "http",
+      "label": "serving",
+      "color": "dim",
+      "dashed": true
+    },
+    {
+      "from": "bags",
+      "to": "tm",
+      "label": "model/serving",
+      "color": "dim",
+      "dashed": true
+    },
+    {
+      "from": "bags",
+      "to": "sched",
+      "color": "dim",
+      "dashed": true
+    },
+    {
+      "from": "bags",
+      "to": "mr",
+      "label": "exec/memory",
+      "color": "dim",
+      "dashed": true
+    }
   ]
 }

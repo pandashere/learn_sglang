@@ -87,7 +87,7 @@
 | `kernels/benchmark/<group>/` | GPU | 算子基准 |
 | `models/`、`4-gpu-models/`、`8-gpu-models/` | GPU | 模型推理正确性 |
 | `openai_server/`、`lora/`、`spec/`、`distributed/` | GPU + server | 特性 e2e |
-| `disaggregation/`、`hicache/` | 多 GPU + server | 本章第 18 章主题的 e2e |
+| `disaggregation/`、`hicache/` | 多 GPU + server | P/D 与 HiCache 的 e2e |
 
 一个重要的约定：**目录只表达主题，成本由注册调用表达**。`test/registered/README.md`
 明确说 "What a test costs, which stage gates it and which runner it needs are
@@ -144,6 +144,11 @@ register_cuda_ci(est_time=740, stage="base-b", runner_config="2-gpu-large")
 
 如果写成 `est_time=SOME_CONST`，AST 解析拿不到数值，分片和超时都会失准。
 `python/sglang/test/ci/ci_register.py:225-383` 的 `RegistryVisitor` 就是那个只认字面量的 AST 访问器。
+
+`740` 这类数字怎么估：本地完整跑一次该文件（如 `python3 test/registered/core/test_srt_endpoint.py`）记
+wall time，乘 1.3–1.5 的余量；没有历史数据时按同目录邻近文件估。`--timeout-per-file`
+默认 1200 s，超过会被杀；定时任务还会用 `partition-model.json` 里的实测中位数
+覆盖源码里的 `est_time`。
 
 ### 1.3 收集：从文件到 `CIRegistry[]`
 
@@ -226,8 +231,9 @@ def run_a_suite(args):
     )
 ```
 
-关键在 `auto_partition`：它按 `est_time` 做 LPT（longest processing time first）
-装箱，把测试分到 N 个 shard，目标是最慢的 shard 尽量短。`--partition-model-file`
+关键在 `auto_partition`：它按 `est_time` 从大到小，依次放进当前最空的 shard
+（LPT，longest processing time first），近似最优、不保证最优；最慢 shard 有
+4/3 的近似比上界，`compute_partitions.py:96-105` 正是用这个界反推每片预算。`--partition-model-file`
 可以覆盖在源码里写死的 `est_time`（用历史实测时间），所以同一个 suite 在
 不同机器上可以有不同的切分。
 
@@ -239,6 +245,9 @@ def run_a_suite(args):
 python3 test/run_suite.py --hw cuda --suite base-b-test-1-gpu-small \
     --auto-partition-id 0 --auto-partition-size 4
 ```
+
+本地跑 cuda suite 需要装好 sglang 且至少具备该 suite 要求的 GPU 数；纯 CPU 的
+`base-a-test-cpu` 不需要 GPU。
 
 图 20-1 把文件、注册、收集、workflow、shard 的关系画在一起。
 
@@ -280,8 +289,13 @@ python3 test/run_suite.py --hw cuda --suite base-b-test-1-gpu-small \
                $CONTINUE_ON_ERROR_FLAG
    ```
 
-   shard 数来自 `partitions[suite].size`，由上游 job 算好传进来；每个 shard 用
-   同一个 `partition-model.json`，保证切分一致、互不重叠。
+   shard 数来自 `partitions[suite].size`，由 `_pr-test-check-changes.yml:163-172`
+   调用 `compute_partitions.py` 算好：`ceil(coeff × Σest_time / (0.75 ×
+   stage_timeout − bias))`，`coeff`/`bias` 来自历史拟合
+   （`scripts/ci/utils/compute_partitions.py:181-205`）。每个 shard 用同一个
+   `partition-model.json`，保证切分一致、互不重叠。每个 shard 的 metrics JSON 是
+   `test/metrics-<runner_config>-partition-<n>.json`，由 `_pr-test-stage.yml:293-320`
+   上传为同名 artifact；失败日志在对应 job 的 Actions 日志里。
 
 suite 的命名是 `{stage}-test-{runner_config}`，stage 是 `base-a`/`base-b`/
 `base-c`，runner_config 是 `1-gpu-small`/`2-gpu-large`/`4-gpu-h100` 这类规格。
@@ -364,6 +378,21 @@ ServerArgs.__annotations__ = {**_annotations, **ServerArgs.__annotations__}
    的 help 文本就是 `--help` 的内容，别写"TODO"。
 4. **测试**：至少一个单测验证默认值/校验，一个 e2e 验证行为。
 
+把这条路径画成"改动面地图"就是图 20-3；最小改动通常落在这 6 处：
+
+| 层 | 文件 | 改什么 | 对应测试 |
+|---|---|---|---|
+| 字段 | `python/sglang/srt/arg_groups/fields/<ns>.py` | `A[T, help]` 与默认值 | `unit/**/test_*args*.py` |
+| 校验 | `python/sglang/srt/arg_groups/*_hook.py` | 跨字段约束、冲突拒绝 | 同上 |
+| 消费点 | 功能实现文件（如 `disaggregation/prefill.py`） | 读 `get_*()`，按开关分支 | unit + e2e |
+| 单测 | `test/registered/unit/<module>/` | 默认值、校验、纯函数 | `base-a-test-cpu` |
+| e2e | `test/registered/<topic>/` | 起 server 验证行为 | 对应 GPU suite |
+| 文档 | `docs/docs/advanced_features/...` | 参数、限制、迁移说明 | 链接检查 |
+
+![图 20-3 一个 flag 的改动面：从字段到测试](img/fig-3-change-surface.svg)
+
+图 20-3 一个 flag 的改动面：从字段到测试。
+
 ### 2.2 加测试：三步
 
 以第 18 章的 PD 为例：
@@ -430,8 +459,10 @@ pre-commit run --all-files
 2. 让有权限的人打 `run-ci` 并批准 commit（`/tag-and-rerun-ci` 或 `/approve-ci`）；
 3. stage A 先跑，失败即停；
 4. stage B/C 按 shard 并行；失败会留下每个 shard 的日志与 metrics artifact；
-5. 用 `/rerun-failed-ci` 只重跑失败项，用 `/rerun-test <file>::<Class>.<method>`
-   精确重跑单个用例（需要权限）。
+5. 用 `/rerun-failed-ci` 只重跑失败项（PR 作者也可用），用
+   `/rerun-test <file>::<Class>.<method>` 精确重跑单个用例（需要仓库 write 权限，
+   或 `CI_PERMISSIONS.json` 里 `cooldown_interval_minutes: 0`；见 contribution_guide
+   的权限表）。
 
 PR 标题也有格式检查：`[Type] scope: title`，Type 是 `Feat/Fix/Refactor/Perf/
 Doc/Test/CI/Chore/Misc`，scope 是模块名（`contribution_guide` 的 "Pull request
@@ -512,9 +543,9 @@ SGLang 的改动通常跨四层，读的顺序应该是从抽象到具体：
 | `development_guide_using_docker` | 容器内开发 |
 | `layer_boundary` | 层边界约定 |
 
-仓库根目录在本快照里**没有** `CONTRIBUTING.md`/`AGENTS.md`；贡献指南就是
-`docs/docs/developer_guide/contribution_guide`，而 `docs/AGENTS.md` 是文档站
-（Mintlify）的写作指南，不是代码贡献指南。读之前先确认这一点，可以少走弯路。
+本快照根目录没有 `CONTRIBUTING.md`/`AGENTS.md`：代码贡献指南是
+`docs/docs/developer_guide/contribution_guide`，`docs/AGENTS.md` 只是文档站
+（Mintlify）的写作指南。读之前先分清这一点，可以少走弯路。
 
 ### 4.2 日志级别与请求日志
 

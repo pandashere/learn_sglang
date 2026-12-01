@@ -120,6 +120,20 @@ def title_block(spec) -> list[str]:
     return out
 
 
+
+def wrap_text(text, size, max_width, mono=True):
+    """Greedy wrap by rendered width; returns at least one line."""
+    lines, cur = [], ""
+    for ch in str(text):
+        if cur and text_width(cur + ch, size, mono) > max_width:
+            lines.append(cur)
+            cur = ch
+        else:
+            cur += ch
+    if cur:
+        lines.append(cur)
+    return lines or [""]
+
 def box(x, y, w, h, label, kind="default", size=13, bold=False, mono=False, sub=None):
     fill, stroke, color = NODE_KINDS.get(kind, NODE_KINDS["default"])
     font = MONO if mono else FONT
@@ -154,16 +168,19 @@ def render_arch(spec) -> str:
         nodes = row.get("nodes", [])
         label = row.get("label")
         row_h = int(row.get("height", 54))
-        n = max(1, len(nodes))
+        count = max(1, len(nodes))
         span = width - 2 * pad
-        slot = span / n
-        widths = [
-            min(240, max(104, int(text_width(n["label"], 13, n.get("mono", False)) + 36)))
-            for n in nodes
-        ]
+        slot = span / count
+        widths = []
+        for nd in nodes:
+            label_w = text_width(nd["label"], 13, nd.get("mono", False))
+            if nd.get("bold"):
+                label_w *= 1.08
+            sub_w = text_width(nd.get("sub", ""), 10, True) if nd.get("sub") else 0
+            widths.append(min(280, max(104, int(max(label_w + 36, sub_w + 24)))))
         if label:
             y += 18
-        xs = [pad + slot * (i + 0.5) for i in range(n)]
+        xs = [pad + slot * (i + 0.5) for i in range(count)]
         for node_spec, w, cx in zip(nodes, widths, xs):
             positions[node_spec["id"]] = (cx - w / 2, y, w, row_h)
         row_meta.append((label, y, row_h, nodes, widths, xs))
@@ -219,7 +236,10 @@ def render_arch(spec) -> str:
             f'opacity="0.85"{dash} marker-end="url(#{marker})"/>'
         )
         if link.get("label"):
-            lx, ly = (x1 + x2) / 2, (y1 + y2) / 2 - 7
+            if abs(a[1] - b[1]) < 1:
+                lx, ly = (x1 + x2) / 2, y1 - 18
+            else:
+                lx, ly = (x1 + x2) / 2, (y1 + y2) / 2 - 7
             tw = text_width(link["label"], 11, True) + 12
             out.append(
                 f'<rect x="{lx - tw / 2}" y="{ly - 11}" width="{tw}" height="18" rx="9" '
@@ -294,16 +314,24 @@ def render_flow(spec) -> str:
 
         if step["from"] == step["to"]:
             loop_w = 56
+            # Self-loops on the rightmost actor would be clipped: mirror them left.
+            direction = -1 if a > width - pad - 150 else 1
             path = (
-                f"M{a},{y - 8} C{a + loop_w},{y - 26} {a + loop_w},{y + 18} {a},{y + 6}"
+                f"M{a},{y - 8} C{a + direction * loop_w},{y - 26} "
+                f"{a + direction * loop_w},{y + 18} {a},{y + 6}"
             )
             out.append(
                 f'<path d="{path}" fill="none" stroke="{color}" stroke-width="1.6" '
                 f'marker-end="url(#{marker})" opacity="0.9"/>'
             )
+            if direction > 0:
+                tx, anchor = a + loop_w + 8, "start"
+            else:
+                tx, anchor = a - loop_w - 8, "end"
+            tx = max(pad, min(tx, width - pad))
             out.append(
-                f'<text x="{a + loop_w + 8}" y="{y - 4}" font-size="11.5" fill="{TEXT}">'
-                f"{esc(label)}</text>"
+                f'<text x="{tx}" y="{y - 4}" font-size="11.5" fill="{TEXT}" '
+                f'text-anchor="{anchor}">{esc(label)}</text>'
             )
         else:
             direction = 1 if b > a else -1
@@ -341,10 +369,13 @@ def render_flow(spec) -> str:
             )
         if step.get("note"):
             nx = min(a, b) if step["from"] != step["to"] else a
-            out.append(
-                f'<text x="{xs[step["from"]] + 8}" y="{y + 21}" font-size="10.5" '
-                f'font-family="{MONO}" fill="{MUTE}">{esc(step["note"])}</text>'
-            )
+            nx = max(pad, nx + 8)
+            maxw = max(120, width - pad - nx)
+            for li, line in enumerate(wrap_text(step["note"], 10.5, maxw)[:2]):
+                out.append(
+                    f'<text x="{nx}" y="{y + 20 + li * 13}" font-size="10.5" '
+                    f'font-family="{MONO}" fill="{MUTE}">{esc(line)}</text>'
+                )
 
     out += packets
     if spec.get("legend", True):
@@ -362,6 +393,8 @@ def layout_tree(item, depth, x, widths, dims):
     label = item["label"]
     sub = item.get("sub")
     w = max(76, text_width(label, 12, True) + 30)
+    if item.get("sub"):
+        w = max(w, text_width(item["sub"], 9.5, True) + 20)
     h = 40 if not sub else 50
     children = item.get("children", [])
     if not children:
@@ -442,8 +475,43 @@ def build(spec) -> str:
     return render_arch(spec)
 
 
+def clipped_texts(tree) -> list[str]:
+    """Estimate whether any <text> sticks out of the canvas.
+
+    No font is loaded, so widths come from the same approximation used for
+    layout; this catches the common "label runs off the right edge" bug.
+    """
+    root = tree.getroot()
+    try:
+        width = float(root.attrib.get("width", "0"))
+        height = float(root.attrib.get("height", "0"))
+    except ValueError:
+        return []
+    problems = []
+    for el in root.iter():
+        if not el.tag.endswith("text"):
+            continue
+        text = el.text or ""
+        if not text.strip():
+            continue
+        try:
+            x = float(el.attrib.get("x", "0"))
+            y = float(el.attrib.get("y", "0"))
+            size = float(el.attrib.get("font-size", "13"))
+        except ValueError:
+            continue
+        anchor = el.attrib.get("text-anchor", "start")
+        w = text_width(text, size)
+        left = x - w / 2 if anchor == "middle" else x
+        right = left + w
+        if right > width - 1 or left < 1 or y > height - 1:
+            problems.append(f"{text[:28]!r} at x={x:.0f} (right={right:.0f}, canvas={width:.0f})")
+    return problems
+
+
 def validate(paths) -> int:
     bad = 0
+    clipped = 0
     for path in paths:
         if path.name == "preview.svg":
             continue
@@ -454,9 +522,12 @@ def validate(paths) -> int:
             bad += 1
             continue
         has_anim = path.read_text(encoding="utf-8").find("animateMotion") >= 0
-        print(f"ok  {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}"
-              f"{'  (animated)' if has_anim else ''}")
-    print(f"{len(paths) - bad}/{len(paths)} SVG files parse")
+        out = clipped_texts(tree)
+        clipped += len(out)
+        rel = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+        print(f"ok  {rel}{'  (animated)' if has_anim else ''}"
+              f"{'  CLIPPED: ' + '; '.join(out[:2]) if out else ''}")
+    print(f"{len(paths) - bad}/{len(paths)} SVG files parse, {clipped} clipped labels")
     return 1 if bad else 0
 
 

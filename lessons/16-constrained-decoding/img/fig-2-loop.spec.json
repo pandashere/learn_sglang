@@ -11,7 +11,7 @@
     },
     {
       "id": "gm",
-      "label": "Scheduler+Grammar",
+      "label": "Scheduler",
       "kind": "accent",
       "sub": "GrammarManager"
     },
@@ -26,8 +26,14 @@
       "kind": "green"
     },
     {
+      "id": "mask",
+      "label": "Mask 构建",
+      "kind": "yellow",
+      "sub": "fill_vocab_mask"
+    },
+    {
       "id": "samp",
-      "label": "Sampler (GPU)",
+      "label": "Sampler",
       "kind": "yellow"
     },
     {
@@ -62,14 +68,14 @@
     },
     {
       "from": "be",
-      "to": "samp",
+      "to": "mask",
       "label": "fill_vocab_mask",
       "note": "每步按 FSM 状态重算"
     },
     {
-      "from": "samp",
+      "from": "mask",
       "to": "samp",
-      "label": "-inf → softmax → 采样"
+      "label": "行 mask → 采样"
     },
     {
       "from": "samp",

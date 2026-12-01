@@ -1,25 +1,95 @@
 {
   "type": "flow",
   "title": "一个 batch 的一生：入队 → 组 batch → forward → 采样 → 回包 / 回收 → 下一步",
-  "subtitle": "圆点沿箭头移动；每一步都是 event_loop_overlap 一轮里真实发生的一次调用",
+  "subtitle": "第 k 轮发起 forward(k) 的同时处理上一轮的 result(k-1)；forward(k) 的结果要等第 k+1 轮才处理。",
   "width": 1180,
   "stepHeight": 62,
   "actors": [
-    {"id": "tm", "label": "TokenizerManager", "kind": "blue"},
-    {"id": "sched", "label": "Scheduler", "kind": "green", "sub": "schedule_stream"},
-    {"id": "worker", "label": "TP Worker", "kind": "accent", "sub": "forward_stream"},
-    {"id": "kv", "label": "KV 池 / RadixCache", "kind": "purple"},
-    {"id": "detok", "label": "DetokenizerManager", "kind": "blue"}
+    {
+      "id": "tm",
+      "label": "TokenizerManager",
+      "kind": "blue"
+    },
+    {
+      "id": "sched",
+      "label": "Scheduler",
+      "kind": "green",
+      "sub": "schedule_stream"
+    },
+    {
+      "id": "worker",
+      "label": "TP Worker",
+      "kind": "accent",
+      "sub": "forward_stream"
+    },
+    {
+      "id": "kv",
+      "label": "KV 池 / RadixCache",
+      "kind": "purple"
+    },
+    {
+      "id": "detok",
+      "label": "DetokenizerManager",
+      "kind": "blue"
+    }
   ],
   "steps": [
-    {"from": "tm", "to": "sched", "label": "TokenizedGenerateReqInput", "note": "recv_requests → ingest_requests"},
-    {"from": "sched", "to": "sched", "label": "入 waiting_queue", "note": "_add_request_to_queue"},
-    {"from": "sched", "to": "sched", "label": "get_next_batch_to_run", "note": "排序 + 准入 + 组 batch"},
-    {"from": "sched", "to": "kv", "label": "分配槽位", "note": "alloc_for_extend / alloc_for_decode"},
-    {"from": "sched", "to": "worker", "label": "run_batch", "note": "ScheduleBatch → ForwardBatch"},
-    {"from": "worker", "to": "sched", "label": "next_token_ids", "note": "copy_stream / future_map 中继", "color": "green"},
-    {"from": "sched", "to": "sched", "label": "process_batch_result", "note": "result_queue 出一项"},
-    {"from": "sched", "to": "kv", "label": "checkpoint / release", "note": "完成或抢占时"},
-    {"from": "sched", "to": "detok", "label": "BatchTokenIDOut", "note": "ZMQ，流式回包", "color": "blue", "dashed": true}
+    {
+      "from": "tm",
+      "to": "sched",
+      "label": "TokenizedGenerateReqInput",
+      "note": "recv_requests → ingest_requests"
+    },
+    {
+      "from": "sched",
+      "to": "sched",
+      "label": "入 waiting_queue",
+      "note": "_add_request_to_queue"
+    },
+    {
+      "from": "sched",
+      "to": "sched",
+      "label": "get_next_batch_to_run",
+      "note": "产出 batch(k)（排序 + 准入）"
+    },
+    {
+      "from": "sched",
+      "to": "kv",
+      "label": "分配槽位",
+      "note": "alloc_for_extend / alloc_for_decode"
+    },
+    {
+      "from": "sched",
+      "to": "worker",
+      "label": "run_batch(k)",
+      "note": "发 forward(k)，不等 GPU"
+    },
+    {
+      "from": "sched",
+      "to": "sched",
+      "label": "process_batch_result(k-1)",
+      "note": "result_queue 出一项（晚一轮）"
+    },
+    {
+      "from": "sched",
+      "to": "kv",
+      "label": "checkpoint / release",
+      "note": "处理 k-1 时回收"
+    },
+    {
+      "from": "sched",
+      "to": "detok",
+      "label": "BatchTokenIDOut",
+      "note": "ZMQ，k-1 的 token 流式回包",
+      "color": "blue",
+      "dashed": true
+    },
+    {
+      "from": "worker",
+      "to": "sched",
+      "label": "next_token_ids(k)",
+      "note": "copy_stream 回读 + future_map 中继；下一轮才处理",
+      "color": "green"
+    }
   ]
 }

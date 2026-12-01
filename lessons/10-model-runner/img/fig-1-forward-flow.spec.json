@@ -1,58 +1,102 @@
 {
   "type": "flow",
-  "title": "一次 forward 的数据流",
-  "subtitle": "ModelRunner.forward → embedding → N × DecoderLayer（attention + MLP）→ LogitsProcessor → Sampler",
-  "width": 1240,
+  "title": "一次 forward 的数据流（含三种 mode 与执行体分叉）",
+  "subtitle": "ForwardBatch → 选执行体 → embedding → N × DecoderLayer（写 KV）→ logits → forward 结束；采样是下一步",
+  "width": 1560,
+  "stepHeight": 62,
   "actors": [
-    {"id": "mr", "label": "ModelRunner", "kind": "accent", "sub": "forward() :1990"},
-    {"id": "emb", "label": "Embedding", "sub": "VocabParallelEmbedding"},
-    {"id": "layer", "label": "DecoderLayer × N", "kind": "blue", "sub": "attn → MLP"},
-    {"id": "logits", "label": "LogitsProcessor", "sub": "lm_head + 取最后一行"},
-    {"id": "samp", "label": "Sampler", "kind": "green", "sub": "sampling_pipeline"}
+    {
+      "id": "fb",
+      "label": "ForwardBatch",
+      "kind": "accent",
+      "sub": "init_new 产出"
+    },
+    {
+      "id": "mr",
+      "label": "ModelRunner",
+      "sub": "forward() :1990"
+    },
+    {
+      "id": "emb",
+      "label": "Embedding",
+      "sub": "VocabParallel"
+    },
+    {
+      "id": "layer",
+      "label": "DecoderLayer × N",
+      "kind": "blue",
+      "sub": "attn → MLP"
+    },
+    {
+      "id": "kv",
+      "label": "KV 池",
+      "kind": "yellow",
+      "sub": "out_cache_loc"
+    },
+    {
+      "id": "logits",
+      "label": "LogitsProcessor",
+      "sub": "lm_head + 取行"
+    },
+    {
+      "id": "samp",
+      "label": "Sampler",
+      "kind": "green",
+      "sub": "下一步，另一个调用"
+    }
   ],
   "steps": [
+    {
+      "from": "fb",
+      "to": "mr",
+      "label": "ForwardBatch 三个必填张量",
+      "note": "extend: input_ids=[Σ extend_seq_lens]；decode: [bs]；mixed: 两者相加"
+    },
+    {
+      "from": "mr",
+      "to": "mr",
+      "label": "选执行体",
+      "noPacket": true,
+      "note": "extend→prefill graph；decode/verify→decode graph；条件不满足→eager"
+    },
     {
       "from": "mr",
       "to": "emb",
       "label": "input_ids",
-      "note": "num_tokens = Σ seq_lens（extend）/ bs（decode）"
+      "note": "embedding 在 TP 上各持一段 vocab，输出后 all-reduce 一次"
     },
     {
       "from": "emb",
       "to": "layer",
       "label": "hidden_states",
-      "note": "[num_tokens, hidden]；TP 下带一次 all-reduce"
+      "note": "extend: [num_tokens, hidden]；decode: [bs, hidden]"
     },
     {
       "from": "layer",
-      "to": "layer",
-      "label": "逐层：attention → MLP",
-      "note": "K/V 写入 out_cache_loc；每层 attention 与 MLP 各一次 all-reduce"
+      "to": "kv",
+      "label": "store(out_cache_loc)",
+      "color": "blue",
+      "note": "本轮新 token 的 K/V 写入；长度 = 本轮要写的 token 数"
     },
     {
       "from": "layer",
       "to": "logits",
       "label": "last hidden",
-      "note": "只取每条序列的最后一行 → [#seq, hidden]"
+      "note": "只取每序列最后一行 → [#seq, hidden]"
     },
     {
       "from": "logits",
       "to": "samp",
       "label": "next_token_logits",
-      "note": "[#seq, vocab]（vocab 可能先按 TP 分片）"
+      "note": "[#seq, vocab]；可选标记：ModelRunner 到此结束"
     },
     {
       "from": "samp",
       "to": "mr",
       "label": "next_token_ids",
       "color": "green",
-      "note": "[#seq] int32；greedy 走 argmax kernel"
-    },
-    {
-      "from": "mr",
-      "to": "mr",
-      "label": "ModelRunnerOutput{logits_output, can_run_graph}",
-      "noPacket": true
+      "dashed": true,
+      "note": "returned by ModelRunner.sample(), NOT by forward()"
     }
   ]
 }

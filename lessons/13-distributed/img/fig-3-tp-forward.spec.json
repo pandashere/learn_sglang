@@ -1,0 +1,104 @@
+{
+  "type": "flow",
+  "title": "TP=2 / PP=2：一次 decode step 的通信点与量级（①—⑦）",
+  "subtitle": "T=32、H=4096、bf16；RowParallel 每层 2 次（o_proj + down_proj），80 层共 160 次",
+  "width": 1280,
+  "stepHeight": 60,
+  "actors": [
+    {
+      "id": "sched0",
+      "label": "Scheduler r0",
+      "kind": "blue"
+    },
+    {
+      "id": "sched1",
+      "label": "Scheduler r1",
+      "kind": "blue"
+    },
+    {
+      "id": "tp0",
+      "label": "TP rank 0",
+      "sub": "GPU g0",
+      "kind": "green"
+    },
+    {
+      "id": "tp1",
+      "label": "TP rank 1",
+      "sub": "GPU g1",
+      "kind": "green"
+    },
+    {
+      "id": "ar",
+      "label": "TP all-reduce",
+      "sub": "o_proj + down_proj",
+      "kind": "accent"
+    },
+    {
+      "id": "pp",
+      "label": "PP next stage",
+      "sub": "GPU g2",
+      "kind": "purple"
+    }
+  ],
+  "steps": [
+    {
+      "from": "sched0",
+      "to": "tp0",
+      "label": "① ScheduleBatch",
+      "note": "本 rank 自己构造，无跨 rank 广播"
+    },
+    {
+      "from": "sched1",
+      "to": "tp1",
+      "label": "① ScheduleBatch",
+      "note": "rank1 同样构造"
+    },
+    {
+      "from": "tp0",
+      "to": "tp0",
+      "label": "② qkv / gate_up GEMM",
+      "note": "列并行：本地权重分片，无通信"
+    },
+    {
+      "from": "tp0",
+      "to": "ar",
+      "label": "③ o_proj/down_proj 部分和 [32,4096] bf16",
+      "note": "256 KiB/op；每层 2 次"
+    },
+    {
+      "from": "tp1",
+      "to": "ar",
+      "label": "③ 另一 rank 的部分和",
+      "note": "同一次 collective 的另一半"
+    },
+    {
+      "from": "ar",
+      "to": "tp0",
+      "label": "④ summed o_proj/down",
+      "note": "ring 448 KiB/rank/op"
+    },
+    {
+      "from": "ar",
+      "to": "tp1",
+      "label": "④ summed o_proj/down",
+      "note": "×160 次 ≈ 70 MiB/rank/step"
+    },
+    {
+      "from": "tp0",
+      "to": "pp",
+      "label": "⑤ PP send [32,4096] bf16",
+      "note": "pp_group.send_tensor_dict；256 KiB"
+    },
+    {
+      "from": "pp",
+      "to": "tp0",
+      "label": "⑥ logits / proxy 回传"
+    },
+    {
+      "from": "tp0",
+      "to": "sched0",
+      "label": "⑦ next_token_ids",
+      "note": "本步 ≈70 MiB/rank（不含 PP）"
+    }
+  ]
+}

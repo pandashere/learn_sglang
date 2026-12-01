@@ -1,0 +1,157 @@
+{
+  "type": "arch",
+  "title": "8 卡 TP=2 × PP=2 × DP=2：GPU、rank 与通信组",
+  "subtitle": "两个 DP 副本各自是一个 torch world（world_size=4）；组名从每个 replica 的 0 开始重编",
+  "width": 1240,
+  "rows": [
+    {
+      "label": "dp replicas (separate torch worlds)",
+      "height": 54,
+      "nodes": [
+        {
+          "id": "dp0",
+          "label": "DP0 · g0..g3",
+          "kind": "blue"
+        },
+        {
+          "id": "dp1",
+          "label": "DP1 · g4..g7",
+          "kind": "blue"
+        }
+      ]
+    },
+    {
+      "label": "gpu → (world rank / tp_rank / pp_rank)",
+      "height": 54,
+      "nodes": [
+        {
+          "id": "g0",
+          "label": "g0 · r0/tp0/pp0",
+          "kind": "ghost"
+        },
+        {
+          "id": "g1",
+          "label": "g1 · r1/tp1/pp0",
+          "kind": "ghost"
+        },
+        {
+          "id": "g2",
+          "label": "g2 · r2/tp0/pp1",
+          "kind": "ghost"
+        },
+        {
+          "id": "g3",
+          "label": "g3 · r3/tp1/pp1",
+          "kind": "ghost"
+        },
+        {
+          "id": "g4",
+          "label": "g4 · r0/tp0/pp0",
+          "kind": "ghost"
+        },
+        {
+          "id": "g5",
+          "label": "g5 · r1/tp1/pp0",
+          "kind": "ghost"
+        },
+        {
+          "id": "g6",
+          "label": "g6 · r2/tp0/pp1",
+          "kind": "ghost"
+        },
+        {
+          "id": "g7",
+          "label": "g7 · r3/tp1/pp1",
+          "kind": "ghost"
+        }
+      ]
+    },
+    {
+      "label": "tp groups · all-reduce",
+      "height": 50,
+      "nodes": [
+        {
+          "id": "tp0",
+          "label": "DP0.TP0 [g0,g1]",
+          "kind": "green"
+        },
+        {
+          "id": "tp1",
+          "label": "DP0.TP1 [g2,g3]",
+          "kind": "green"
+        },
+        {
+          "id": "tp2",
+          "label": "DP1.TP0 [g4,g5]",
+          "kind": "green"
+        },
+        {
+          "id": "tp3",
+          "label": "DP1.TP1 [g6,g7]",
+          "kind": "green"
+        }
+      ]
+    },
+    {
+      "label": "pp groups · send / recv",
+      "height": 50,
+      "nodes": [
+        {
+          "id": "pp0",
+          "label": "DP0.PP0 [g0,g2]",
+          "kind": "purple"
+        },
+        {
+          "id": "pp1",
+          "label": "DP0.PP1 [g1,g3]",
+          "kind": "purple"
+        },
+        {
+          "id": "pp2",
+          "label": "DP1.PP0 [g4,g6]",
+          "kind": "purple"
+        },
+        {
+          "id": "pp3",
+          "label": "DP1.PP1 [g5,g7]",
+          "kind": "purple"
+        }
+      ]
+    },
+    {
+      "label": "processes",
+      "height": 50,
+      "nodes": [
+        {
+          "id": "io",
+          "label": "Tokenizer / Detokenizer",
+          "kind": "ghost"
+        },
+        {
+          "id": "sched",
+          "label": "Scheduler × 8",
+          "kind": "accent"
+        },
+        {
+          "id": "worker",
+          "label": "TpModelWorker × 8",
+          "kind": "accent"
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": "sched",
+      "to": "worker",
+      "label": "same process",
+      "dashed": true
+    },
+    {
+      "from": "io",
+      "to": "sched",
+      "label": "ZMQ",
+      "dashed": true
+    }
+  ]
+}

@@ -104,6 +104,8 @@ SGLang 的请求计时分两套结构，分别在两个进程：
   Decode: prealloc_queue -> transfer_queue -> wait_queue -> forward -> completion
   ```
 
+  PD 下这两条链怎么被拆开、各自有哪些队列，见[第 18 章 §2.4](../18-disaggregation-hicache/README.md)。
+
 **为什么不能合并成一套**：两个进程的 `perf_counter()` 起点不同，绝对值不可比；
 跨进程只传**派生量**（`SchedulerOutputTimeStats` 里的 `queue_time`、
 `forward_entry_time` 转成 realtime、`prefill_finished_time`），由 API 侧拼进
@@ -148,9 +150,9 @@ bucket（`python/sglang/srt/observability/metrics_collector.py:2290-2312`）。�
 
 | 时间戳 | 谁写 | 源码 |
 |---|---|---|
-| `created_time` | HTTP 层收到请求 | `tokenizer_manager.py` 的请求入口 |
-| `tokenize_finish_time` | tokenize 完成 | 同上 |
-| `api_server_dispatch_finish_time` | 请求投递给 Scheduler 前 | 同上 |
+| `created_time` | TokenizerManager 建 `APIServerReqTimeStats` 时 | `python/sglang/srt/managers/tokenizer_manager.py:4752` |
+| `tokenize_finish_time` | tokenize 完成 | `python/sglang/srt/managers/tokenizer_manager.py:2009` |
+| `api_server_dispatch_finish_time` | 请求写入 ZMQ 之后 | `python/sglang/srt/managers/tokenizer_manager.py:2216`、`2433` |
 | `scheduler_recv_time` | Scheduler 收到 ZMQ | `python/sglang/srt/observability/req_time_stats.py:754-758` |
 | `wait_queue_entry_time` | 进入 `waiting_queue` | `python/sglang/srt/observability/req_time_stats.py:819-844` |
 | `forward_entry_time` | 即将执行 batch | `python/sglang/srt/observability/req_time_stats.py:845-884` |
@@ -203,8 +205,10 @@ class RequestStage:
 
 `PREFILL_WAITING` 的 `metrics_is_observed=False` 是一个刻意的选择：排队时间单独
 走 `observe_queue_time`，避免和"prefill forward"混在同一个直方图里，否则
-"prefill 慢"和"排队久"就分不开了。PD 的四个阶段（bootstrap/transfer/prepare/
-waiting/transferred）同理，各自独立上报。
+"prefill 慢"和"排队久"就分不开了。PD 的五个阶段
+（`prefill_bootstrap`、`prefill_transfer_kv_cache`、`decode_prepare`、
+`decode_waiting`、`decode_transferred`）同理，各自独立上报；`decode_bootstrap`
+是 `decode_prepare` 之后的握手子阶段，单独计时。
 
 ### 1.5 queue 与 prefill 的分解
 
@@ -361,12 +365,18 @@ def add_prometheus_middleware(app):
 | `token_usage` / `kv_available_tokens` | gauge | KV 池使用率/可用量 |
 | `cache_hit_rate` | gauge | 命中率（每次 prefill 报告） |
 | `gen_throughput` | gauge | decode 吞吐（token/s） |
+| `fwd_occupancy` | gauge | forward 的 GPU 时间占墙钟的百分比（0–100），判断 CPU 是否把 GPU 饿着 |
 | `num_retracted_reqs` | gauge | 本报告区间内的抢占数 |
 | `num_aborted_requests_total` | counter | 累计 abort 数 |
 | `num_bootstrap_failed_reqs_total` / `num_transfer_failed_reqs_total` | counter | PD 失败计数 |
 | `kv_transfer_speed_gb_s` / `kv_transfer_latency_ms` | gauge | PD 传输速度/延迟 |
 | `scheduler_stage_seconds_total` | counter | scheduler 各阶段累计 CPU 时间 |
 | `process_cpu_seconds_total` | counter | 进程 CPU 时间 |
+
+直方图的 bucket 是固定的：TTFT 0.1–400 s、ITL/TPOT 2 ms–8 s、E2E 0.1–2400 s
+（`python/sglang/srt/observability/metrics_collector.py:2094-2160`）。超过最大
+bucket 的观测只落进 `+Inf`，所以 P99 不可能高于这些上界——看到 400 s 的 TTFT
+先怀疑是不是全部堆在 `+Inf`。
 
 最后两个是定位"CPU 瓶颈"的关键：`scheduler_stage_seconds_total` 按
 `recv_requests`/`get_next_batch_to_run`/`run_batch`/`process_batch_result` 等
@@ -480,6 +490,13 @@ PD decode 还会追加（`1020-1030`）：
             msg += f"#retracted-req: {len(self.scheduler.disagg_decode_prealloc_queue.retracted_queue)}, "
 ```
 
+一条真实输出大致长这样（字段顺序与上面两段拼接一致，数值是示意）：
+
+```text
+Prefill batch, #new-seq: 4, #new-token: 3072, #cached-token: 1024, token usage: 0.31, #running-req: 4, #queue-req: 7, #pending-token: 8192, cuda graph: True, input throughput (token/s): 12480.33
+Decode batch, #running-req: 16, token usage: 0.62, cuda graph: True, gen throughput (token/s): 812.45, #queue-req: 3
+```
+
 `gen throughput` 是**区间吞吐**：`num_generated_tokens / gap_latency`，其中
 `gap_latency` 是距离上一次日志的墙钟时间，`num_generated_tokens` 每轮清零
 （`python/sglang/srt/managers/scheduler_components/metrics_reporter.py:941-947`）。它不是"过去 40 步的平均 TPOT 的倒数"，两者
@@ -495,8 +512,9 @@ PD decode 还会追加（`1020-1030`）：
    概念。
 2. **per-report vs window**。`cache_hit_rate` 的 gauge 是**本次 prefill 报告**的
    命中率（`effective_hit_tokens / total_tokens`，`python/sglang/srt/managers/scheduler_components/metrics_reporter.py:841-849`）；
-   同时代码维护了一个 `cache_hit_rate_window`（`270-273`、`848-853`）用于平滑。
-   如果 prefill 和 decode 交替报告，decode 的 tick 不会覆盖这个 gauge
+   另有一个 `cache_hit_rate_window`（`270-273`、`848-853`），但它只用于等待队列
+   的负载估计，**不**平滑导出的 gauge。如果 prefill 和 decode 交替报告，decode 的
+   tick 不会覆盖这个 gauge
    （`1082-1084` 的注释明确说明），所以你看到的可能是几分钟前某次 prefill 的
    快照。
 3. **去重后的 token**。`cache_hit_rate` 用的是 `effective_input_tokens`/
@@ -508,8 +526,10 @@ PD decode 还会追加（`1020-1030`）：
 ### 4.4 一个真实的对照
 
 假设某次 prefill 报告：`#new-token: 3000`、`#cached-token: 1000`。则
-`cache_hit_rate = 1000 / (3000 + 1000) = 0.25`。如果下一次报告是 0/1000（全部
-命中），gauge 变成 0.5；但日志的 `#cached-token` 仍是 1000，看起来"没变"。
+`cache_hit_rate = 1000 / (3000 + 1000) = 0.25`。如果下一次报告是 `#new-token:
+1000`、`#cached-token: 1000`，gauge 变成 `1000 / (1000 + 1000) = 0.5`；但日志的
+`#cached-token` 仍是 1000，看起来"没变"。
+
 两次读数之间如果不看 `#new-token`，就会误以为命中率没动。
 
 ## 五、`benchmark/` 的用法
@@ -573,6 +593,9 @@ python3 -m sglang.benchmark.serving --backend sglang \
 ```
 
 `outputs[i].ttft` 是"发出请求到收到第一个流式 chunk"的时间，`latency` 是到流结束。
+服务端 TTFT 的终点在流式/非流式下不同：流式取首个输出 chunk 到达，非流式取
+`SchedulerReqTimeStats.prefill_finished_time` 换算成 realtime
+（`python/sglang/srt/managers/tokenizer_manager.py:3440-3452`、`3508-3520`）。
 所以 TPOT 的分母是 `output_len - 1`：首 token 的时间已经算在 TTFT 里，不重复计入。
 `use_retokenized_itl` 在调用方传入 `accept_length > 0`（投机解码）且后端为
 `sglang-oai` 系时启用：服务端一次返回多个 token 时，客户端
@@ -612,6 +635,8 @@ python3 -m sglang.benchmark.serving --backend sglang \
 | t4 = 61 | 开始 forward | `forward_entry_time` |
 | t5 = 214 | prefill 完成 | `prefill_finished_time` |
 | t6 = 219 | 首 token 到达客户端 | `first_token_time` |
+| t7 ≈ 237 | 第二个 token（第一次 decode 输出） | `last_time` 更新 |
+| t8 ≈ 1353−18 | 倒数第二个 token | `last_time` 更新 |
 | t9 = 1353 | 最后一个 token | `finished_time` |
 
 逐项代入：
@@ -657,7 +682,8 @@ batch 摊薄，单请求 TPOT 会下降，聚合吞吐上升；但同时 prefill
 ### 7.1 观测本身的开销
 
 - `--enable-metrics` 打开后，每次请求会多几次 histogram `observe` 和 label
-  查找；高 QPS 下这是可测的成本。`--enable-metrics-for-all-schedulers` 会让每个
+  查找；开销随请求数线性增长，是否值得要按实测的 P99 变化决定。
+  `--enable-metrics-for-all-schedulers` 会让每个
   TP rank 都记录，成本再乘 TP。
 - `--log-requests` 会序列化输入/输出，长 prompt 下日志量很大；`crash_dump_folder`
   还会保留最近 5 分钟的请求。

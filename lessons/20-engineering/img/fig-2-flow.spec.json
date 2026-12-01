@@ -5,24 +5,111 @@
   "width": 1280,
   "stepHeight": 56,
   "actors": [
-    {"id": "dev", "label": "Developer", "kind": "blue"},
-    {"id": "pre", "label": "pre-commit", "kind": "accent", "sub": "ruff / isort / 路径约束"},
-    {"id": "pr", "label": "PR", "kind": "default"},
-    {"id": "gate", "label": "pr-gate", "kind": "yellow", "sub": "run-ci + approval"},
-    {"id": "detect", "label": "detect-changes", "kind": "yellow", "sub": "paths-filter"},
-    {"id": "stage", "label": "stage A/B/C", "kind": "green", "sub": "_pr-test-stage.yml"},
-    {"id": "shard", "label": "GPU shard", "kind": "purple", "sub": "run_suite.py --auto-partition"},
-    {"id": "main", "label": "main", "kind": "green"}
+    {
+      "id": "dev",
+      "label": "Developer",
+      "kind": "blue"
+    },
+    {
+      "id": "pre",
+      "label": "pre-commit",
+      "kind": "accent",
+      "sub": "ruff / isort"
+    },
+    {
+      "id": "pr",
+      "label": "PR",
+      "kind": "default"
+    },
+    {
+      "id": "gate",
+      "label": "pr-gate",
+      "kind": "yellow",
+      "sub": "label + commit"
+    },
+    {
+      "id": "detect",
+      "label": "detect-changes",
+      "kind": "yellow"
+    },
+    {
+      "id": "stage",
+      "label": "stage A/B/C",
+      "kind": "green",
+      "sub": "PR CI stage"
+    },
+    {
+      "id": "shard",
+      "label": "GPU shard",
+      "kind": "purple",
+      "sub": "分片执行"
+    },
+    {
+      "id": "main",
+      "label": "main",
+      "kind": "green"
+    }
   ],
   "steps": [
-    {"from": "dev", "to": "pre", "label": "改代码 + 加 flag + 测试 + 文档", "note": "fields/<ns>.py / registered/<topic>/"},
-    {"from": "pre", "to": "dev", "label": "lint 失败 → 修", "note": "forbid-test-srt-path / check-chinese-characters", "dashed": true, "color": "accent"},
-    {"from": "dev", "to": "pr", "label": "push + 开 PR", "note": "标题 [Type] scope: title"},
-    {"from": "pr", "to": "gate", "label": "run-ci + 批准 commit", "note": "否则测试全 skip"},
-    {"from": "gate", "to": "detect", "label": "放行后检测改动", "note": "只跑受影响的 suite"},
-    {"from": "detect", "to": "stage", "label": "选 suite", "note": "base-a / base-b / base-c"},
-    {"from": "stage", "to": "shard", "label": "matrix.partition", "note": "est_time LPT 切分"},
-    {"from": "shard", "to": "pr", "label": "日志 + metrics artifact", "note": "失败可 /rerun-test 精确定位", "dashed": true, "color": "blue"},
-    {"from": "pr", "to": "main", "label": "review + merge", "note": "默认值不改旧行为", "color": "green"}
-  ]
+    {
+      "from": "dev",
+      "to": "pre",
+      "label": "改 6 处",
+      "note": "fields/hook/消费点/测试/文档"
+    },
+    {
+      "from": "pre",
+      "to": "dev",
+      "label": "lint 失败 → 修",
+      "note": "forbid-test-srt-path 等",
+      "dashed": true,
+      "color": "accent"
+    },
+    {
+      "from": "dev",
+      "to": "pr",
+      "label": "push + 开 PR",
+      "note": "标题 [Type] scope: title"
+    },
+    {
+      "from": "pr",
+      "to": "gate",
+      "label": "run-ci + 批准",
+      "note": "否则测试全 skip"
+    },
+    {
+      "from": "gate",
+      "to": "detect",
+      "label": "放行后检测改动",
+      "note": "只跑受影响的 suite"
+    },
+    {
+      "from": "detect",
+      "to": "stage",
+      "label": "选 suite",
+      "note": "base-a / base-b / base-c"
+    },
+    {
+      "from": "stage",
+      "to": "shard",
+      "label": "matrix.partition",
+      "note": "est_time 做 LPT 切分"
+    },
+    {
+      "from": "shard",
+      "to": "pr",
+      "label": "日志 + metrics",
+      "note": "失败可精确定位",
+      "dashed": true,
+      "color": "blue"
+    },
+    {
+      "from": "pr",
+      "to": "main",
+      "label": "review + merge",
+      "note": "默认值不改旧行为",
+      "color": "green"
+    }
+  ],
+  "legend": false
 }

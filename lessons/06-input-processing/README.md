@@ -76,7 +76,8 @@ batch、抢占全在[第 7 章](../07-scheduler/README.md)。
 图片处理是 `await` 出去的异步调用，期间事件循环可以服务别的请求。第三，投递是
 `await` 一个 ZMQ send 的 Future，不是"调用即返回"。
 
-边界画成图更清楚（图 6-2）：左边四件它做，右边四件它不做。
+边界画成图更清楚（图 6-2）：第二行是它做的四件事，第三行是下游，最后一行是它
+明确不做、交给别章的事（每格都写了下家）。
 
 ![图 6-2 TokenizerManager 的职责边界](img/fig-2-boundary.svg)
 
@@ -91,12 +92,12 @@ batch、抢占全在[第 7 章](../07-scheduler/README.md)。
 ## 二、两类请求结构
 
 `python/sglang/srt/managers/io_struct.py` 用两类结构把"调用者的语言"和"引擎的语言"分开。所有跨进程的
-消息都继承 `BaseReq` / `BaseBatchReq`，因此可以被同一套 msgpack 编解码器处理
+消息都继承 `BaseReq` / `BaseBatchReq`，因此可以被同一套 IPC 编解码器处理
 （`python/sglang/srt/managers/io_struct.py:2989-2994` 收集子类构建 `Union` 类型）。
 
 ### 2.1 `GenerateReqInput`：调用者能说什么
 
-它有 100 多个字段，按用途分五组：
+它有 75 个字段（`ast` 数 `AnnAssign` 可复核），按用途分五组：
 
 | 组 | 字段（节选） | 说明 |
 |---|---|---|
@@ -159,10 +160,12 @@ class TokenizedGenerateReqInput(BaseReq, kw_only=True):
     return_logprob: bool
 ```
 
-三个类型变化值得注意：`input_ids` 从 `list[int]` 变成 `array("q")`（C 数组，
-省内存且可零拷贝地跨 IPC）；`sampling_params` 从 dict 变成 `SamplingParams`
+三个类型变化值得注意：`input_ids` 从 `list[int]` 变成 `array("q")`（连续内存的
+C 数组，省掉每个整数的对象开销，序列化时也不需要逐个装箱——注意它不等于"零拷贝"，
+ZMQ 仍要编码/拷贝一次）；`sampling_params` 从 dict 变成 `SamplingParams`
 实例；`mm_inputs` 是 `MultimodalProcessorOutput`，里面是已经处理完的张量。
-`kw_only=True` 是给 100 多个字段用的——位置参数在这种规模下不可维护。
+`kw_only=True` 是给这 50 个字段（加继承来的 `rid`、`http_worker_ipc` 共 52 个）用的
+——字段多且多数有默认值，位置参数在这种规模下不可维护。
 
 ### 2.3 字段变化表
 
@@ -180,7 +183,7 @@ class TokenizedGenerateReqInput(BaseReq, kw_only=True):
 表中"消失"的字段是一类重要信号：`image_data` 不进 Scheduler，因为 Scheduler
 不需要知道图从哪来，只需要知道"有几个 image token、特征张量在哪"。反过来，
 `time_stats` 是新增的——它让分阶段的耗时统计能跟着请求流动，见
-[第 19 章 可观测性与性能](../README.md)。
+[第 19 章 可观测性与性能](../19-observability/README.md)。
 
 ## 三、主流程逐步拆解
 
@@ -435,9 +438,9 @@ cannot drift" 说明了动机：HF processor 会重新 tokenize 整段文本，�
 的键是否落在词表内。这两步必须在这里做，因为 Scheduler 与 worker 手里没有
 tokenizer。细节留给[第 12 章](../12-sampling/README.md)。
 
-### 3.7 投递：msgpack + 一个真正的 await
+### 3.7 投递：默认 pickle，msgpack 是可选路径
 
-`python/sglang/srt/managers/io_struct.py:3046-3060`：
+`python/sglang/srt/managers/io_struct.py:3046-3052`：
 
 ```python
 def sock_send(socket: zmq.Socket, obj: Any, flags: int = 0):
@@ -448,11 +451,28 @@ def sock_send(socket: zmq.Socket, obj: Any, flags: int = 0):
     return socket.send(msgpack_encode(obj), flags=flags)
 ```
 
-默认走 msgpack（`SGLANG_USE_PICKLE_IPC` 默认 `True`，但序列化路径按对象类型分派），
-`msgpack_encode` 只接受 `msgspec.Struct` 与少数原生类型，其余必须显式包成
-`PickleWrapper`。这就是 `TokenizedGenerateReqInput.wrap_pickle_fields()`
-（`python/sglang/srt/managers/io_struct.py:1332-1337`）存在的原因：`mm_inputs` 里是 torch 张量，msgpack
-编不了，只好局部退回 pickle。
+`_USE_PICKLE_IPC` 来自环境变量，**默认 `True`**（`python/sglang/srt/environ.py:435`：
+`SGLANG_USE_PICKLE_IPC = EnvBool(True)`；读取点 `python/sglang/srt/managers/io_struct.py:3006`）。
+所以默认路径是 `send_pyobj`，即 pickle 整个 `TokenizedGenerateReqInput`；只有把它显式
+关掉（`SGLANG_USE_PICKLE_IPC=0`）才会走下面的 msgpack 分支。
+
+两条路径的存在理由不同：pickle 能序列化任意 Python 对象，代价是解码侧要执行
+reduce 协议、payload 更大、也无法被非 Python 的 IPC 端读取；msgpack 走 msgspec 的
+静态类型编码，快且窄，但**只接受 `msgspec.Struct` 与少数原生类型**，`mm_inputs` 里的
+torch 张量编不了。于是 msgpack 模式要求把这类字段显式包成 `PickleWrapper`，
+`PickleWrapper` 的文档字符串把两条路径写得很清楚
+（`python/sglang/srt/managers/io_struct.py:132-140`）：
+
+> In msgpack mode, fields that carry opaque or non-msgspec-typed payloads … are stored
+> as PickleWrapper so the outer struct can still be msgpack-encoded. In pickle mode
+> (`_USE_PICKLE_IPC=True`), wrap_as_pickle / unwrap_from_pickle are no-ops and this
+> class is not used on the wire.
+
+`TokenizedGenerateReqInput.wrap_pickle_fields()`（`python/sglang/srt/managers/io_struct.py:1332-1337`）
+因此在默认路径上只是空转：`wrap_object_fields_as_pickle` 在
+`_USE_PICKLE_IPC` 为真时直接返回原对象（`io_struct.py:2971-2976`）。它仍然被无条件
+调用（见下面的发送点），是为了让代码只有一条分支——省掉一次 `if` 换来的复杂度，
+而不是因为默认路径需要它。
 
 发送点是 `python/sglang/srt/managers/tokenizer_manager.py:2209-2224`（节选）：
 
@@ -475,9 +495,17 @@ def sock_send(socket: zmq.Socket, obj: Any, flags: int = 0):
 
 `_dispatch_to_scheduler` 只是把消息交给 asyncio 的发送队列；真正确认"已入队"
 的是 `await await_zmq_send(...)`，它在 Future 完成后调用 `mark_dispatched`。
-`python/sglang/srt/utils/network.py:27-41` 的注释说明了为什么要分开：`await` 可能被取消，而请求
-所有权必须转移——取消之后调度器仍可能收到它，`mark_dispatched` 的时机决定了
-`abort` 是"还没发出去"还是"要通知调度器清理"。
+`python/sglang/srt/utils/network.py:27-41` 的注释说明了为什么要分开：`await` 可能被
+取消，而请求所有权必须转移。于是"abort 与 dispatch 撞车"分三种情形：
+
+| 时序 | 谁处理 | 结果 |
+|---|---|---|
+| abort 早于发送 | `_skip_dispatch_if_aborted`（`tokenizer_manager.py:2267`） | 本地丢弃，并释放多模态特征 |
+| 已入队但 Scheduler 还没读到 | Scheduler 收到 `AbortReq` | 该 rid 若已在 `waiting_queue`，就地删除并回一个 finish |
+| `await` 被取消、Future 已成功 | `await_zmq_send` 的 `finally` 分支 | 仍调 `mark_dispatched`，按"已发出"处理，避免泄漏 |
+
+最后一行的 `require_future` 参数（`utils/network.py:39-40`）把"异步 socket 必须返回
+Future"这件事变成显式契约：拿不到 Future 就抛 `TypeError`，而不是猜一个状态。
 
 ## 四、chat template 与工具调用
 
@@ -516,20 +544,23 @@ def sock_send(socket: zmq.Socket, obj: Any, flags: int = 0):
   Mistral 一类模板期望的工具结构不同。
 
 渲染完的字符串带着 `<image>` 占位符，经 `GenerateReqInput(text=..., image_data=...)`
-进入 TokenizerManager——这就是图 6-1 里第二条箭头。
+进入 TokenizerManager——这就是图 6-1 里 `chat → TokenizerManager` 那一跳。
 
 ## 五、算例：3 条 message + 1 张图
 
 设定：`--context-length 32768`，非投机解码（`num_reserved_tokens = 0`），
-请求是 3 条 message（system / user 文本 / user 图片），调用者给了
-`max_new_tokens=33000`，服务端开了 `--allow-auto-truncate`。
+请求是 3 条 message——system、纯文本 user、含图 user——外加模板自动追加的 assistant
+头；调用者给了 `max_new_tokens=33000`，服务端开了 `--allow-auto-truncate`。
 
 **第一步，渲染。** chat template 把 3 条 message 变成一段带特殊 token 的字符串，
-其中图片位置是**一个** `<|image_pad|>`：
+其中图片位置是**一个** `<|image_pad|>`（下面是渲染结果，`<image>` 已换成模型自己的
+占位 token）：
 
 ```text
 <|im_start|>system
 You are a careful assistant.<|im_end|>
+<|im_start|>user
+只回答一句话。<|im_end|>
 <|im_start|>user
 <|vision_start|><|image_pad|><|vision_end|>描述这张图。<|im_end|>
 <|im_start|>assistant
@@ -542,36 +573,47 @@ You are a careful assistant.<|im_end|>
 `num_image_tokens = llm_grid_t * llm_grid_h * llm_grid_w`，其中
 `llm_grid_h = h // spatial_merge_size`。于是那个 `<|image_pad|>` 变成 256 个。
 
-**第三步，账本。** 按 tokenizer 的输出逐段数（下表用一段可心算的文本，
-真实中文 tokenizer 的具体字数会不同，但各项的加减关系不变）：
+**第三步，账本。** 逐段数，每一段都把标记 token 列全（下面的字数是**示意值**：
+真实 tokenizer 可能把 `user` + 换行合成一个 token，也可能把中文切成多 token，
+但每段的加总关系与截断算式不变）：
 
-| 段 | token 数 | 组成 |
+| 段 | 拆项 | 小计 |
 |---|---|---|
-| system | 12 | `<|im_start|>` + `system` + 换行 + 句 + `<|im_end|>` + 换行 |
-| user 文本 | 10 | `<|im_start|>` + `user` + 换行 + 6 个汉字 + `<|im_end|>` + 换行 |
-| image 块 | 258 | `<|vision_start|>` + 256 + `<|vision_end|>` |
-| assistant 头 | 3 | `<|im_start|>` + `assistant` + 换行 |
-| **prompt 合计** | **283** | 即 `len(input_ids)` |
+| system | `<|im_start|>`1 + `system`1 + 换行1 + 句子 4 + `<|im_end|>`1 + 换行1 | 9 |
+| user（纯文本） | `<|im_start|>`1 + `user`1 + 换行1 + 6 字 6 + `<|im_end|>`1 + 换行1 | 11 |
+| user（图文） | `<|im_start|>`1 + `user`1 + 换行1 + vision 块 258 + 6 字 6 + `<|im_end|>`1 + 换行1 | 269 |
+| assistant 头 | `<|im_start|>`1 + `assistant`1 + 换行1（`add_generation_prompt`） | 3 |
+| **prompt 合计** | 9 + 11 + 269 + 3 | **292** |
+
+其中 vision 块 = `<|vision_start|>`1 + 256 个 image token + `<|vision_end|>`1 = 258。
+`292` 就是 `len(input_ids)`。
 
 ![图 6-3 算例：3 条 message + 1 张图的 token 账本](img/fig-3-token-ledger.svg)
 
 图 6-3 算例：3 条 message + 1 张图的 token 账本
 
 **第四步，预算。** `max_req_len = min(context_len, kv_capacity) = 32768`（假设
-KV 池够大），`input_token_num = 283 + 0 = 283`，于是
+KV 池够大），`input_token_num = 292 + num_reserved_tokens(0) = 292`，于是
 
 ```text
-context_max_new_tokens = 32768 - 283 = 32485
-max_new_tokens(33000) > 32485  →  截断为 32485（并打 warning）
+context_max_new_tokens = 32768 - 292 = 32476
+max_new_tokens(33000) > 32476  →  截断为 32476（并打 warning）
 ```
 
-**第五步，投递。** 对象里 `input_ids` 是 283 个整数的 `array("q")`，
-`mm_inputs` 里有 1 个 image item（像素张量 + 256 的长度记录），`sampling_params`
-是已经 verify 过的 `SamplingParams`（`max_new_tokens=32485`）。
+三个开关决定这一步的行为，默认值都影响结论：`--context-length`（此处 32768）给出
+`max_req_len` 的上界；`validate_total_tokens` 默认打开（`python/sglang/srt/managers/tokenizer_manager.py:785`），关掉它就不再截 `max_new_tokens`、把超额留给 Scheduler 兜底；
+`--allow-auto-truncate` 决定超限时是"截"还是"拒"。
+
+**第五步，投递。** 对象里 `input_ids` 是 292 个整数的 `array("q")`——连续内存，
+比 `list[int]` 少一层对象开销，序列化时也不必逐个装箱；`mm_inputs` 里是 1 个 image
+item：预处理后的像素/特征张量与 `image_pad_len=256` 等元数据，它和 `input_ids` 里
+那 256 个 image token 按顺序一一对应（张量第 i 块的特征填进第 i 个 image token 的
+位置）；`sampling_params` 是已经 verify 过的 `SamplingParams`
+（`max_new_tokens=32476`）。
 
 如果服务端没开 `--allow-auto-truncate`，同样这条请求会在第四步抛 `ValueError`，
-HTTP 层映射成 400，错误信息里会同时出现 `requested a total of 33283 tokens`
-（33000 + 283）与两个可修方向。
+HTTP 层映射成 400，错误信息里会同时出现 `requested a total of 33292 tokens`
+（33000 + 292）与两个可修方向。
 
 若开了 EAGLE 投机解码，`compute_num_reserved_tokens()` 会返回
 `max(topk * num_steps, max_speculative_num_draft_tokens)`（`python/sglang/srt/managers/utils.py:650-667`），
@@ -598,6 +640,10 @@ HTTP 层映射成 400，错误信息里会同时出现 `requested a total of 332
 > Backward: detokenizer manager → router → tokenizer managers.
 
 ### 6.2 为什么这样也够用
+
+先分型，否则 §6.2 与 §6.3 会读起来互相否定：**短文本 prompt 的分词开销靠攒批就能
+吸收**（下面三条理由说的是这一类）；**多模态解码、超长 prompt、慢分词器是 CPU
+密集型**，单进程会被一条请求卡住几百毫秒，那时才需要多个 worker（§6.3）。
 
 三条理由，每条都能在代码里找到对应物：
 
@@ -633,7 +679,10 @@ HTTP 层映射成 400，错误信息里会同时出现 `requested a total of 332
 
 ### 6.4 背压：谁在什么时候阻塞
 
-ZMQ socket 的配置在 `python/sglang/srt/utils/network.py:324-352`：
+ZMQ socket 的配置在 `python/sglang/srt/utils/network.py:324-352`。先补两个词：
+**HWM（high water mark，高水位）**是"这个方向最多允许积压多少条消息"，到达上限后
+ZMQ 默认的行为是阻塞发送端（PUSH 侧）；**SNDBUF/RCVBUF** 是操作系统层的
+socket 缓冲区字节数，与 HWM 是两层队列。
 
 ```python
     def set_send_opt():
@@ -646,11 +695,13 @@ ZMQ socket 的配置在 `python/sglang/srt/utils/network.py:324-352`：
     # …（PUSH 配 send 侧，PULL 配 recv 侧）
 ```
 
-`SNDHWM=0` 表示**不做应用层限流**：发送端不会因为队列长而阻塞，`SNDBUF` 在大
-内存机器上给 0.5 GiB。也就是说 TokenizerManager 可以持续往 Scheduler 灌请求，
-真正的准入控制在 Scheduler 侧：`waiting_queue` 有 `max_queued_requests` 上限
-（[第 7 章](../07-scheduler/README.md)），超限的请求被拒绝而不是无限堆积。这是
-一个有意的取舍——把"排队"这件事集中在一个进程里做，才能保证策略一致。
+`SNDHWM=0` 在 ZMQ 里是"无上限"：发送端不会因为本端队列长而阻塞，再加上 0.5 GiB
+的 `SNDBUF`（`total_mem > 32` 且 `available_mem > 16` 时才给，否则 `-1` 用系统默认），
+TokenizerManager 可以持续往 Scheduler 灌请求。也就是说**这条链路上没有背压**，
+准入被有意挪到 Scheduler：`waiting_queue` 受 `max_queued_requests` 约束
+（[第 7 章](../07-scheduler/README.md)），超限的请求被拒绝而不是无限堆积。
+取舍是显式的——把"排队"集中在一个进程里做，策略才一致；代价是压力大时
+TokenizerManager 自己不会减速，内存风险落在接收端。
 
 ## 七、边界与错误路径
 
@@ -670,7 +721,7 @@ ZMQ socket 的配置在 `python/sglang/srt/utils/network.py:324-352`：
   （`python/sglang/srt/managers/tokenizer_manager.py:2233-2265`）。
 - **编码器分离（EPD）**：`get_disagg().language_only` 时先尝试从 encoder 侧
   收特征，收不到再回退本地处理并打 warning（`python/sglang/srt/managers/tokenizer_manager.py:1422-1441`），
-  细节见[第 18 章 分离式 P/D 与 HiCache](../README.md)。
+  细节见[第 18 章 分离式 P/D 与 HiCache](../18-disaggregation-hicache/README.md)。
 - **流式取消**：客户端断连由 `_send_with_disconnect_monitor` 感知
   （`python/sglang/srt/managers/tokenizer_manager.py:2118`），触发 abort 而不是让请求白跑。
 
@@ -703,6 +754,8 @@ ZMQ socket 的配置在 `python/sglang/srt/utils/network.py:324-352`：
   `normalize` + `verify` 成 `SamplingParams` 实例，Scheduler 拿到的是结构化对象。
 - **"超长 prompt 一律截断"** → 多模态一律拒绝；纯文本要看
   `--allow-auto-truncate`；`max_new_tokens` 超限时截的是输出预算不是 prompt。
+- **"默认走 msgpack"** → 默认 `SGLANG_USE_PICKLE_IPC=True`，`sock_send` 走 `send_pyobj`
+  （pickle）；msgpack 只有显式关掉该环境变量才启用。
 - **"`send_to_scheduler` 返回就代表请求已排队"** → 只有
   `await await_zmq_send(...)` 完成后才算，`mark_dispatched` 的时机影响 abort 语义。
 

@@ -5,20 +5,95 @@
   "width": 1240,
   "stepHeight": 62,
   "actors": [
-    {"id": "argv", "label": "shell / Engine", "kind": "blue", "sub": "argv / kwargs"},
-    {"id": "sa", "label": "ServerArgs", "sub": "raw record"},
-    {"id": "pipe", "label": "resolution pipeline", "kind": "purple", "sub": "arg_groups/*_hook.py"},
-    {"id": "ctx", "label": "runtime_context", "kind": "green", "sub": "publish / bags"},
-    {"id": "comp", "label": "TM · Scheduler · Runner", "kind": "yellow", "sub": "构造实参"}
+    {
+      "id": "argv",
+      "label": "入口（argv / kwargs）",
+      "kind": "blue",
+      "sub": "CLI 或 Engine"
+    },
+    {
+      "id": "sa",
+      "label": "ServerArgs",
+      "sub": "raw record"
+    },
+    {
+      "id": "pipe",
+      "label": "resolution pipeline",
+      "kind": "purple",
+      "sub": "arg_groups/*_hook.py"
+    },
+    {
+      "id": "ctx",
+      "label": "runtime_context",
+      "kind": "green",
+      "sub": "publish / bags"
+    },
+    {
+      "id": "comp",
+      "label": "TM · Scheduler · Runner",
+      "kind": "yellow",
+      "sub": "构造实参"
+    }
   ],
   "steps": [
-    {"from": "argv", "to": "sa", "label": "argparse → from_cli_args()", "note": "server_args.py:758-807"},
-    {"from": "sa", "to": "sa", "label": "保存 _raw_input", "note": "pipeline.py:38-42"},
-    {"from": "sa", "to": "pipe", "label": "resolve_once()", "note": "server_args.py:266-273"},
-    {"from": "pipe", "to": "pipe", "label": "run_hook × 40+", "note": "按依赖顺序，注释写理由"},
-    {"from": "pipe", "to": "sa", "label": "declare_resolution()", "color": "dim", "note": "写进 _resolved_overrides，不改输入", "dashed": true},
-    {"from": "sa", "to": "ctx", "label": "publish(role=...)", "color": "green", "note": "engine.py:1243 / scheduler.py:7533"},
-    {"from": "ctx", "to": "comp", "label": "get_schedule() / get_parallel()", "color": "green", "note": "namespace bag"},
-    {"from": "sa", "to": "comp", "label": "server_args 作为构造实参", "note": "mp.Process(...) 序列化后传入", "dashed": true}
+    {
+      "from": "argv",
+      "to": "sa",
+      "label": "argparse → from_cli_args()",
+      "note": "server_args.py:758-807"
+    },
+    {
+      "from": "sa",
+      "to": "sa",
+      "label": "保存 _raw_input",
+      "note": "pipeline.py:38-42"
+    },
+    {
+      "from": "sa",
+      "to": "pipe",
+      "label": "resolve_once()",
+      "note": "server_args.py:266-273"
+    },
+    {
+      "from": "pipe",
+      "to": "pipe",
+      "label": "run_hook × 40+",
+      "note": "按依赖顺序，注释写理由"
+    },
+    {
+      "from": "pipe",
+      "to": "sa",
+      "label": "declare_resolution()",
+      "color": "dim",
+      "note": "写进 _resolved_overrides，不改输入",
+      "dashed": true
+    },
+    {
+      "from": "sa",
+      "to": "sa",
+      "label": "check_server_args()",
+      "note": "engine.py:1214：解析后、发布前"
+    },
+    {
+      "from": "sa",
+      "to": "ctx",
+      "label": "publish(role=...)",
+      "color": "green",
+      "note": "engine.py:1224 / scheduler.py:7533"
+    },
+    {
+      "from": "ctx",
+      "to": "comp",
+      "label": "get_schedule() / get_parallel()",
+      "color": "green",
+      "note": "namespace bag"
+    },
+    {
+      "from": "sa",
+      "to": "comp",
+      "label": "server_args 作为构造实参",
+      "note": "mp.Process(...) 序列化后传入",
+      "dashed": true
+    }
   ]
 }
