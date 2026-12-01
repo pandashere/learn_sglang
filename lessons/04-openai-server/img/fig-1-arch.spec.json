@@ -1,0 +1,192 @@
+{
+  "type": "arch",
+  "title": "HTTP 入口层：从命令行到路由",
+  "subtitle": "从命令行到路由函数：谁创建了什么，谁挂在谁上面",
+  "width": 1220,
+  "rows": [
+    {
+      "label": "入口 · CLI",
+      "nodes": [
+        {
+          "id": "cli",
+          "label": "sglang serve",
+          "kind": "accent"
+        },
+        {
+          "id": "ls",
+          "label": "launch_server.run_server",
+          "mono": true
+        }
+      ]
+    },
+    {
+      "label": "主进程 · 启动",
+      "nodes": [
+        {
+          "id": "ports",
+          "label": "PortArgs.init_new",
+          "mono": true
+        },
+        {
+          "id": "launch",
+          "label": "Engine._launch_subprocesses",
+          "mono": true
+        },
+        {
+          "id": "setup",
+          "label": "_setup_and_run_http_server",
+          "mono": true
+        }
+      ]
+    },
+    {
+      "label": "子进程",
+      "nodes": [
+        {
+          "id": "sched",
+          "label": "Scheduler × TP",
+          "kind": "green"
+        },
+        {
+          "id": "detok",
+          "label": "DetokenizerManager",
+          "kind": "yellow"
+        }
+      ]
+    },
+    {
+      "label": "FastAPI app · 中间件",
+      "nodes": [
+        {
+          "id": "mw",
+          "label": "api-key → CORS → ORJSONRoute",
+          "kind": "blue",
+          "mono": true
+        },
+        {
+          "id": "life",
+          "label": "lifespan",
+          "kind": "blue",
+          "mono": true
+        }
+      ]
+    },
+    {
+      "label": "路由 · native",
+      "nodes": [
+        {
+          "id": "r_gen",
+          "label": "/generate",
+          "kind": "default",
+          "mono": true
+        },
+        {
+          "id": "r_health",
+          "label": "/health",
+          "mono": true
+        },
+        {
+          "id": "r_admin",
+          "label": "/flush_cache /abort_request",
+          "mono": true
+        }
+      ]
+    },
+    {
+      "label": "路由 · OpenAI 兼容",
+      "nodes": [
+        {
+          "id": "r_chat",
+          "label": "/v1/chat/completions",
+          "kind": "purple",
+          "mono": true
+        },
+        {
+          "id": "r_comp",
+          "label": "/v1/completions",
+          "kind": "purple",
+          "mono": true
+        },
+        {
+          "id": "r_emb",
+          "label": "/v1/embeddings",
+          "kind": "purple",
+          "mono": true
+        }
+      ]
+    },
+    {
+      "label": "路由 · 其它协议",
+      "nodes": [
+        {
+          "id": "r_ollama",
+          "label": "/api/chat",
+          "mono": true
+        },
+        {
+          "id": "r_anth",
+          "label": "/v1/messages",
+          "mono": true
+        },
+        {
+          "id": "r_resp",
+          "label": "/v1/responses",
+          "mono": true
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": "cli",
+      "to": "ls",
+      "label": "python 入口"
+    },
+    {
+      "from": "ls",
+      "to": "launch",
+      "label": "server_args"
+    },
+    {
+      "from": "ports",
+      "to": "launch",
+      "label": "ipc 名字",
+      "color": "blue"
+    },
+    {
+      "from": "launch",
+      "to": "sched",
+      "label": "spawn",
+      "color": "green"
+    },
+    {
+      "from": "launch",
+      "to": "detok",
+      "label": "spawn",
+      "color": "green"
+    },
+    {
+      "from": "launch",
+      "to": "setup",
+      "label": "返回 TM"
+    },
+    {
+      "from": "setup",
+      "to": "life",
+      "label": "uvicorn"
+    },
+    {
+      "from": "mw",
+      "to": "r_chat",
+      "label": "包住所有路由",
+      "color": "blue"
+    },
+    {
+      "from": "life",
+      "to": "r_chat",
+      "label": "挂 serving 对象",
+      "color": "purple",
+      "dashed": true
+    }
+  ]
+}

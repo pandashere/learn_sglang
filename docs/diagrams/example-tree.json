@@ -1,0 +1,17 @@
+{
+  "type": "tree",
+  "title": "Radix tree 命中与分裂（示意）",
+  "subtitle": "节点存 token 序列；命中只共享公共前缀",
+  "width": 1000,
+  "root": {
+    "label": "root", "kind": "ghost",
+    "children": [
+      {"label": "\"Hello\"", "sub": "5 tok", "kind": "green", "edge": "hit",
+       "children": [
+         {"label": "\" world\"", "sub": "6 tok", "kind": "green", "edge": "hit", "edge_label": "match"},
+         {"label": "\" there\"", "sub": "6 tok", "kind": "accent", "edge": "miss", "edge_label": "split"}
+       ]},
+      {"label": "\"Hi\"", "sub": "2 tok", "kind": "default", "edge": "miss"}
+    ]
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "type": "arch",
+  "title": "一次请求的指标采集点：时间戳从哪来、指标在哪聚合",
+  "subtitle": "进程边界决定时钟：API 侧用 perf_counter，Scheduler 侧另有自己的计时；跨进程只传派生量",
+  "width": 1220,
+  "rows": [
+    {"label": "client / edge", "nodes": [
+      {"id": "client", "label": "Client", "kind": "blue"},
+      {"id": "resp", "label": "response_sent_to_client_time", "kind": "blue", "sub": "APIServerReqTimeStats"},
+      {"id": "mw", "label": "HTTP middleware", "kind": "default", "sub": "http_request_metrics.py"}
+    ]},
+    {"label": "api server / tokenizer (1 进程)", "nodes": [
+      {"id": "created", "label": "created_time", "kind": "accent", "sub": "请求进入"},
+      {"id": "tokenize", "label": "tokenize_finish_time", "kind": "accent"},
+      {"id": "dispatch", "label": "api_server_dispatch_*", "kind": "accent"},
+      {"id": "first", "label": "first_token_time", "kind": "accent", "sub": "TTFT 终点"},
+      {"id": "finished", "label": "finished_time", "kind": "accent", "sub": "E2E 终点"}
+    ]},
+    {"label": "scheduler (每 TP rank)", "nodes": [
+      {"id": "recv", "label": "scheduler_recv_time", "kind": "green"},
+      {"id": "waitq", "label": "wait_queue_entry_time", "kind": "green", "sub": "排队起点"},
+      {"id": "fwd", "label": "forward_entry_time", "kind": "green"},
+      {"id": "pref", "label": "prefill_finished_time", "kind": "green"},
+      {"id": "done", "label": "completion_time", "kind": "green"}
+    ]},
+    {"label": "worker / model runner", "nodes": [
+      {"id": "cpu", "label": "run_batch_cpu_start/end", "kind": "yellow"},
+      {"id": "run", "label": "forward + sample", "kind": "yellow", "sub": "device timer / CUDA event"}
+    ]},
+    {"label": "aggregation / export", "nodes": [
+      {"id": "sc", "label": "SchedulerMetricsCollector", "kind": "purple", "sub": "log_stats()"},
+      {"id": "tc", "label": "TokenizerMetricsCollector", "kind": "purple", "sub": "observe_*()"},
+      {"id": "prom", "label": "/metrics", "kind": "accent", "sub": "Prometheus multiprocess"},
+      {"id": "log", "label": "logger.info(一行 stats)", "kind": "default"}
+    ]}
+  ],
+  "links": [
+    {"from": "client", "to": "mw", "label": "HTTP"},
+    {"from": "mw", "to": "created"},
+    {"from": "created", "to": "tokenize", "label": "tokenize"},
+    {"from": "tokenize", "to": "dispatch"},
+    {"from": "dispatch", "to": "recv", "label": "ZMQ", "dashed": true},
+    {"from": "recv", "to": "waitq"},
+    {"from": "waitq", "to": "fwd", "label": "schedule"},
+    {"from": "fwd", "to": "pref", "label": "prefill"},
+    {"from": "pref", "to": "done", "label": "decode"},
+    {"from": "fwd", "to": "run", "dashed": true},
+    {"from": "cpu", "to": "run"},
+    {"from": "run", "to": "first", "label": "首 token 回传", "color": "blue", "dashed": true},
+    {"from": "done", "to": "finished", "label": "finish", "color": "blue", "dashed": true},
+    {"from": "finished", "to": "resp"},
+    {"from": "pref", "to": "sc", "label": "stats"},
+    {"from": "first", "to": "tc", "label": "observe TTFT"},
+    {"from": "done", "to": "tc", "label": "observe E2E/ITL"},
+    {"from": "sc", "to": "prom", "label": "gauges"},
+    {"from": "tc", "to": "prom", "label": "histograms"},
+    {"from": "sc", "to": "log"}
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "type": "flow",
+  "title": "一次 P/D 请求：从 bootstrap 到 decode 续写",
+  "subtitle": "P 算完 prefill 才把 KV 页写给 D 的显存；D 用 P 采样的首 token 继续 decode",
+  "width": 1380,
+  "stepHeight": 58,
+  "actors": [
+    {"id": "client", "label": "Client", "kind": "blue"},
+    {"id": "router", "label": "Router", "sub": "sgl-router", "kind": "accent"},
+    {"id": "psched", "label": "P Scheduler", "sub": "prefill.py", "kind": "green"},
+    {"id": "psend", "label": "P KVSender", "sub": "transfer worker", "kind": "green"},
+    {"id": "xfer", "label": "TransferEngine", "kind": "yellow"},
+    {"id": "drecv", "label": "D KVReceiver", "sub": "decode.py", "kind": "blue"},
+    {"id": "dsched", "label": "D Scheduler", "sub": "prealloc → transfer", "kind": "blue"},
+    {"id": "dkv", "label": "D KV pool", "sub": "GPU pages", "kind": "purple"}
+  ],
+  "steps": [
+    {"from": "client", "to": "router", "label": "POST /generate", "note": "max_new_tokens > 1"},
+    {"from": "router", "to": "psched", "label": "发给 prefill 实例", "note": "带 bootstrap_host / port / room"},
+    {"from": "router", "to": "dsched", "label": "同时准备 decode 侧", "note": "router 持有两边的地址", "dashed": true},
+    {"from": "psched", "to": "psched", "label": "PrefillBootstrapQueue.add", "note": "create_sender(): 先登记 room"},
+    {"from": "psched", "to": "psend", "label": "prefill forward 完成", "note": "process_batch_result_disagg_prefill"},
+    {"from": "dsched", "to": "dkv", "label": "预分配目标 KV 页", "note": "DecodePreallocQueue.add / _pre_alloc"},
+    {"from": "dsched", "to": "drecv", "label": "send_metadata", "note": "页索引 + metadata_buffer_index"},
+    {"from": "drecv", "to": "psend", "label": "目标地址经 bootstrap 到达", "note": "room 匹配", "color": "green"},
+    {"from": "psend", "to": "xfer", "label": "send_kv_chunk", "note": "按页、按 chunk；last_chunk 带校验和"},
+    {"from": "xfer", "to": "dkv", "label": "RDMA 写入目标页", "note": "不经过 D 的 CPU"},
+    {"from": "drecv", "to": "dsched", "label": "poll == KVPoll.Success", "note": "commit_transfer_to_req 读 metadata", "color": "green"},
+    {"from": "dsched", "to": "client", "label": "首 token（P 采的）", "note": "admission / first_decode 两种流式时机", "dashed": true, "color": "blue"},
+    {"from": "dsched", "to": "dsched", "label": "进入 waiting_queue → decode", "note": "此后每步只读本地 KV，不再跨机"},
+    {"from": "dsched", "to": "client", "label": "剩余 199 个 token + finish", "note": "finish_reason 由 D 判定", "dashed": true, "color": "blue"}
+  ]
+}

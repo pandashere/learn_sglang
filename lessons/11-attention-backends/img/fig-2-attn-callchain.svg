@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="642" viewBox="0 0 1260 642" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif">
+<title>一次 attention 调用：从层到 kernel 再回到层</title>
+<rect x="0" y="0" width="1260" height="642" rx="12" fill="#0e1118"/>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff7a3c"/></marker>
+<marker id="arrow-dim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#97a3b4"/></marker>
+<marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker>
+</defs>
+<text x="28" y="40" font-size="20" font-weight="650" fill="#e4e9f1">一次 attention 调用：从层到 kernel 再回到层</text>
+<text x="28" y="64" font-size="12.5" fill="#97a3b4">RadixAttention.forward → AttentionBackend.forward → forward_decode / forward_extend → KV 写入 → kernel</text>
+<line x1="28" y1="78" x2="1232" y2="78" stroke="#2a3548" stroke-width="1"/>
+<line x1="108.0" y1="158" x2="108.0" y2="602" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="369.0" y1="158" x2="369.0" y2="602" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="630.0" y1="158" x2="630.0" y2="602" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="891.0" y1="158" x2="891.0" y2="602" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="1152.0" y1="158" x2="1152.0" y2="602" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<rect x="46.75" y="96" width="122.5" height="54" rx="9" fill="#2a1a12" stroke="#ff7a3c" stroke-width="1.2"/><text x="108.0" y="117.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#ffb86b" text-anchor="middle" dominant-baseline="central">RadixAttention</text><text x="108.0" y="133.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle" dominant-baseline="central">每层一个实例</text>
+<rect x="301.0" y="96" width="136.0" height="54" rx="9" fill="#141924" stroke="#2a3548" stroke-width="1.2"/><text x="369.0" y="117.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">AttentionBackend</text><text x="369.0" y="133.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle" dominant-baseline="central">get_attn_backend()</text>
+<rect x="568.75" y="96" width="122.5" height="54" rx="9" fill="#0f2233" stroke="#58a6ff" stroke-width="1.2"/><text x="630.0" y="117.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#9ecbff" text-anchor="middle" dominant-baseline="central">forward_decode</text><text x="630.0" y="133.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle" dominant-baseline="central">或 forward_extend</text>
+<rect x="839.0" y="96" width="104" height="54" rx="9" fill="#2a2410" stroke="#d29922" stroke-width="1.2"/><text x="891.0" y="117.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#f0d477" text-anchor="middle" dominant-baseline="central">KV 写入</text><text x="891.0" y="133.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle" dominant-baseline="central">kv_layers.layer(id).store</text>
+<rect x="1100.0" y="96" width="104" height="54" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="1152.0" y="117.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">kernel</text><text x="1152.0" y="133.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle" dominant-baseline="central">flashinfer wrapper / triton</text>
+<path d="M369.0,174 C425.0,156 425.0,200 369.0,188" fill="none" stroke="#ff7a3c" stroke-width="1.6" marker-end="url(#arrow)" opacity="0.9"/>
+<text x="433.0" y="178" font-size="11.5" fill="#e4e9f1">init_forward_metadata(fb)</text>
+<text x="377.0" y="203" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">每个 forward 调一次，建本 batch 的 page table / indptr</text>
+<line x1="116.0" y1="240" x2="361.0" y2="240" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="120.8249999999999" y="215" width="235.3500000000002" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="238.5" y="224.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">backend.forward(q, k, v, layer, fb)</text>
+<line x1="116.0" y1="240" x2="361.0" y2="240" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="7.90s" begin="0.9s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="116.0" y="261" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">按 forward_mode 分派（IDLE / DECODE / EXTEND）</text>
+<line x1="377.0" y1="298" x2="622.0" y2="298" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="456.345" y="273" width="86.31" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="499.5" y="282.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">is_decode()</text>
+<line x1="377.0" y1="298" x2="622.0" y2="298" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="7.90s" begin="1.8s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="377.0" y="319" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">否则走 forward_extend（prefill / verify / draft）</text>
+<line x1="638.0" y1="356" x2="883.0" y2="356" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="701.8199999999999" y="331" width="117.36000000000004" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="760.5" y="340.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">store(loc, k, v)</text>
+<line x1="638.0" y1="356" x2="883.0" y2="356" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="7.90s" begin="2.7s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="638.0" y="377" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">loc = out_cache_loc（[bs] 或 [num_tokens]）</text>
+<line x1="638.0" y1="414" x2="1144.0" y2="414" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="795.06" y="389" width="191.88000000000014" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="891.0" y="398.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">wrapper.forward(q, kv_cache)</text>
+<line x1="638.0" y1="414" x2="1144.0" y2="414" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="7.90s" begin="3.6s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="638.0" y="435" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">MLA 走 BatchMLAPagedAttentionWrapper.run</text>
+<line x1="1144.0" y1="472" x2="899.0" y2="472" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" stroke-dasharray="6 5" marker-end="url(#arrow)"/>
+<rect x="914.06" y="447" width="214.88000000000017" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="1021.5" y="456.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">按 kv_indices / page table 读 KV</text>
+<line x1="1144.0" y1="472" x2="899.0" y2="472" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="7.90s" begin="4.5s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="1160.0" y="493" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">读的是整个 history，不只本轮写入的槽</text>
+<line x1="1144.0" y1="530" x2="116.0" y2="530" stroke="#3fb950" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="617.895" y="505" width="24.21" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="630.0" y="514.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">o</text>
+<line x1="1144.0" y1="530" x2="116.0" y2="530" stroke="#3fb950" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="7.90s" begin="5.4s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="1160.0" y="551" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">[num_tokens, heads × head_dim]</text>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="7.90s" begin="0.9s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M116.0,240 L361.0,240"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="7.90s" begin="1.8s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M377.0,298 L622.0,298"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="7.90s" begin="2.7s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M638.0,356 L883.0,356"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="7.90s" begin="3.6s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M638.0,414 L1144.0,414"/></circle>
+<circle r="4.5" fill="#3fb950" opacity="0.95"><animateMotion dur="7.90s" begin="5.4s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M1144.0,530 L116.0,530"/></circle>
+<text x="40" y="626" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">每一段箭头就是一次真实的跨组件调用；圆点沿箭头移动 = 数据包。（动画每 7.9s 循环一次）</text>
+</svg>

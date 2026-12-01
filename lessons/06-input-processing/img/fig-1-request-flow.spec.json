@@ -1,0 +1,25 @@
+{
+  "type": "flow",
+  "title": "图 6-1 一次多模态 chat 请求：从进入 TokenizerManager 到投递 Scheduler（动画）",
+  "subtitle": "HTTP 层渲染 chat template → TokenizedGenerateReqInput → ZMQ PUSH → Scheduler.waiting_queue",
+  "width": 1300,
+  "stepHeight": 62,
+  "actors": [
+    {"id": "client", "label": "Client", "kind": "blue", "sub": "POST /v1/chat/completions"},
+    {"id": "chat", "label": "OpenAIServingChat", "sub": "serving_chat.py"},
+    {"id": "tm", "label": "TokenizerManager", "sub": "主进程 · 非 GPU"},
+    {"id": "mm", "label": "mm_processor", "kind": "purple", "sub": "process_mm_data_async"},
+    {"id": "sched", "label": "Scheduler", "kind": "green", "sub": "每个 TP rank 一个"}
+  ],
+  "steps": [
+    {"from": "client", "to": "chat", "label": "messages + image_url", "note": "OpenAI 协议"},
+    {"from": "chat", "to": "chat", "label": "apply_chat_template(tools=...)", "note": "serving_chat.py:2330"},
+    {"from": "chat", "to": "tm", "label": "GenerateReqInput(text=…, image_data=…)", "note": "text 里含 <image> 占位符"},
+    {"from": "tm", "to": "tm", "label": "normalize_batch_and_arguments()", "note": "io_struct.py:477"},
+    {"from": "tm", "to": "mm", "label": "process_mm_data_async()", "color": "purple", "note": "tokenizer_manager.py:1400"},
+    {"from": "mm", "to": "tm", "label": "input_ids + mm_inputs", "color": "purple", "note": "1 个占位符 → N 个 image token"},
+    {"from": "tm", "to": "tm", "label": "_validate_one_request()", "note": "长度与 max_new_tokens 截断"},
+    {"from": "tm", "to": "sched", "label": "msgpack(PUSH)", "color": "green", "note": "TokenizedGenerateReqInput"},
+    {"from": "tm", "to": "sched", "label": "await send Future = 真正入队", "color": "dim", "dashed": true, "note": "不是发出即返回"}
+  ]
+}

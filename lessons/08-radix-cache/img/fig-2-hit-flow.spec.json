@@ -1,0 +1,24 @@
+{
+  "type": "flow",
+  "title": "一次 match_prefix → insert → 命中的完整回路",
+  "subtitle": "圆点沿箭头移动代表数据包；同一棵树上，第二个请求只为自己未命中的尾部买 KV",
+  "width": 1240,
+  "stepHeight": 62,
+  "actors": [
+    {"id": "a", "label": "请求 A", "kind": "blue", "sub": "32 tok 全新"},
+    {"id": "tree", "label": "RadixCache", "kind": "green", "sub": "空树 → 1 节点"},
+    {"id": "alloc", "label": "KV 分配器", "sub": "free_pages"},
+    {"id": "b", "label": "请求 B", "kind": "blue", "sub": "前 20 tok 同 A，之后分叉"}
+  ],
+  "steps": [
+    {"from": "a", "to": "tree", "label": "match_prefix(key)", "note": "key=RadixKey(32 tok, extra_key=None)"},
+    {"from": "tree", "to": "a", "label": "MatchResult", "note": "device_prefix_len=0, last_device_node=root", "color": "green"},
+    {"from": "a", "to": "alloc", "label": "alloc_extend", "note": "out_cache_loc=[1..32]"},
+    {"from": "a", "to": "tree", "label": "insert(key, value=slots)", "note": "整段 32 tok 挂成 root 的一个子节点", "color": "green"},
+    {"from": "b", "to": "tree", "label": "match_prefix(新 key)", "note": "第 20 个 token 处分叉，命中停在节点中间"},
+    {"from": "tree", "to": "tree", "label": "_split_node(20)", "note": "把 32 tok 的节点切成 20 + 12 两段"},
+    {"from": "tree", "to": "b", "label": "MatchResult", "note": "device_prefix_len=20, last_device_node=新节点", "color": "green"},
+    {"from": "b", "to": "alloc", "label": "alloc_extend", "note": "只为后 20 tok 的新 token 买 slot"},
+    {"from": "tree", "to": "alloc", "label": "free_segment", "note": "B 重复分配的前缀 KV 还给池", "color": "blue"}
+  ]
+}

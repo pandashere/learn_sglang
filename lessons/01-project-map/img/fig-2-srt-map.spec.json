@@ -1,0 +1,44 @@
+{
+  "type": "arch",
+  "title": "python/sglang/srt 子包地图（按职责）",
+  "subtitle": "括号里是 .py 文件数，用来判断哪个体量大",
+  "width": 1150,
+  "rows": [
+    {"label": "serving / control", "nodes": [
+      {"id": "entry", "label": "entrypoints (79)", "kind": "accent"},
+      {"id": "mgr", "label": "managers (72)", "kind": "green"},
+      {"id": "args", "label": "server_args / arg_groups", "kind": "ghost"}
+    ]},
+    {"label": "cache", "nodes": [
+      {"id": "mem", "label": "mem_cache (231)", "kind": "blue"},
+      {"id": "conn", "label": "connector (10)", "kind": "ghost"},
+      {"id": "kvcanary", "label": "kv_canary (57)", "kind": "ghost"}
+    ]},
+    {"label": "execution", "nodes": [
+      {"id": "exec", "label": "model_executor (75)"},
+      {"id": "layers", "label": "layers (504)", "kind": "purple"},
+      {"id": "models", "label": "models (355)"}
+    ]},
+    {"label": "features", "nodes": [
+      {"id": "spec", "label": "speculative (79)"},
+      {"id": "cons", "label": "constrained (10)"},
+      {"id": "lora", "label": "lora (70)"},
+      {"id": "mm", "label": "multimodal (133)"},
+      {"id": "disagg", "label": "disaggregation (51)"}
+    ]},
+    {"label": "platform", "nodes": [
+      {"id": "dist", "label": "distributed (40)"},
+      {"id": "obs", "label": "observability (18)"},
+      {"id": "cfg", "label": "configs (101)"},
+      {"id": "hardware", "label": "hardware_backend (134)", "kind": "ghost"}
+    ]}
+  ],
+  "links": [
+    {"from": "entry", "to": "mgr", "label": "Engine"},
+    {"from": "mgr", "to": "exec"},
+    {"from": "exec", "to": "layers"},
+    {"from": "layers", "to": "models"},
+    {"from": "mgr", "to": "mem", "color": "blue", "label": "KV"},
+    {"from": "mem", "to": "conn", "color": "blue", "dashed": true}
+  ]
+}

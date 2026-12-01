@@ -1,0 +1,26 @@
+{
+  "type": "flow",
+  "title": "服务启动到第一个请求可以进来",
+  "subtitle": "端口 → 子进程 → scheduler_info → uvicorn → lifespan 建 serving 对象",
+  "width": 1260,
+  "stepHeight": 60,
+  "actors": [
+    {"id": "cli", "label": "sglang serve", "kind": "accent"},
+    {"id": "main", "label": "主进程", "sub": "http server + TM"},
+    {"id": "sched", "label": "Scheduler", "kind": "green", "sub": "每 TP rank 1 个"},
+    {"id": "detok", "label": "Detokenizer", "kind": "yellow"},
+    {"id": "uv", "label": "uvicorn app", "sub": "FastAPI"},
+    {"id": "client", "label": "Client", "kind": "blue"}
+  ],
+  "steps": [
+    {"from": "cli", "to": "main", "label": "run_server(args)", "note": "launch_server.py"},
+    {"from": "main", "to": "main", "label": "PortArgs.init_new", "note": "3 个 ipc:// 文件"},
+    {"from": "main", "to": "sched", "label": "spawn 子进程", "color": "green", "note": "run_scheduler_process"},
+    {"from": "main", "to": "detok", "label": "spawn 子进程", "color": "green", "note": "run_detokenizer_process"},
+    {"from": "sched", "to": "main", "label": "scheduler_info", "color": "dim", "note": "端口/world_size/权重就绪"},
+    {"from": "main", "to": "uv", "label": "set_global_state", "note": "然后 uvicorn.Server.run"},
+    {"from": "uv", "to": "uv", "label": "lifespan 启动", "note": "建 openai_serving_*"},
+    {"from": "client", "to": "uv", "label": "GET /health", "color": "blue", "note": "200 表示可服务"},
+    {"from": "uv", "to": "client", "label": "JSON / SSE", "color": "blue", "dashed": true, "note": "此后进入请求主干"}
+  ]
+}

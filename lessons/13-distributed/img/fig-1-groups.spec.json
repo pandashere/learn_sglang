@@ -1,0 +1,130 @@
+{
+  "type": "arch",
+  "title": "8 卡 TP=2 × PP=2 × DP=2 的进程与通信组",
+  "subtitle": "两个 DP 副本各自是一个 torch world（world_size=4）；TP 组连续、PP 组按 TP 宽度跨步",
+  "width": 1200,
+  "rows": [
+    {
+      "label": "dp replicas (separate torch worlds)",
+      "height": 56,
+      "nodes": [
+        {
+          "id": "dp0",
+          "label": "DP0 · g0 g1 g2 g3",
+          "kind": "blue"
+        },
+        {
+          "id": "dp1",
+          "label": "DP1 · g4 g5 g6 g7",
+          "kind": "blue"
+        }
+      ]
+    },
+    {
+      "label": "tp groups · all-reduce",
+      "height": 54,
+      "nodes": [
+        {
+          "id": "tp0",
+          "label": "TP0 [g0, g1]",
+          "kind": "green"
+        },
+        {
+          "id": "tp1",
+          "label": "TP1 [g2, g3]",
+          "kind": "green"
+        },
+        {
+          "id": "tp2",
+          "label": "TP2 [g4, g5]",
+          "kind": "green"
+        },
+        {
+          "id": "tp3",
+          "label": "TP3 [g6, g7]",
+          "kind": "green"
+        }
+      ]
+    },
+    {
+      "label": "pp groups · send / recv",
+      "height": 54,
+      "nodes": [
+        {
+          "id": "pp0",
+          "label": "PP0 [g0, g2]",
+          "kind": "purple"
+        },
+        {
+          "id": "pp1",
+          "label": "PP1 [g1, g3]",
+          "kind": "purple"
+        },
+        {
+          "id": "pp2",
+          "label": "PP2 [g4, g6]",
+          "kind": "purple"
+        },
+        {
+          "id": "pp3",
+          "label": "PP3 [g5, g7]",
+          "kind": "purple"
+        }
+      ]
+    },
+    {
+      "label": "processes",
+      "height": 54,
+      "nodes": [
+        {
+          "id": "io",
+          "label": "Tokenizer / Detokenizer",
+          "kind": "ghost"
+        },
+        {
+          "id": "sched",
+          "label": "Scheduler × 8",
+          "kind": "accent"
+        },
+        {
+          "id": "worker",
+          "label": "TpModelWorker × 8",
+          "kind": "accent"
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": "dp0",
+      "to": "tp0"
+    },
+    {
+      "from": "dp0",
+      "to": "tp1",
+      "color": "green"
+    },
+    {
+      "from": "dp1",
+      "to": "tp2",
+      "color": "green"
+    },
+    {
+      "from": "dp1",
+      "to": "tp3",
+      "color": "dim"
+    },
+    {
+      "from": "sched",
+      "to": "worker",
+      "label": "same process",
+      "dashed": true
+    },
+    {
+      "from": "io",
+      "to": "sched",
+      "label": "ZMQ",
+      "dashed": true
+    }
+  ]
+}

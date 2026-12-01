@@ -1,0 +1,69 @@
+{
+  "type": "flow",
+  "title": "overlap 的一步：CPU 调度第 k+1 步时，GPU 还在跑第 k 步的 forward",
+  "subtitle": "result_queue 只留一项；主机只在 copy_done.synchronize() 处等 GPU",
+  "width": 1180,
+  "stepHeight": 64,
+  "actors": [
+    {
+      "id": "sched",
+      "label": "Scheduler(CPU)",
+      "kind": "green",
+      "sub": "schedule_stream"
+    },
+    {
+      "id": "fwd",
+      "label": "forward_stream",
+      "kind": "accent",
+      "sub": "GPU"
+    },
+    {
+      "id": "copy",
+      "label": "copy_stream",
+      "sub": "D2H 回读"
+    },
+    {
+      "id": "rq",
+      "label": "result_queue",
+      "kind": "blue"
+    }
+  ],
+  "steps": [
+    {
+      "from": "sched",
+      "to": "fwd",
+      "label": "run_batch(k)",
+      "note": "只发起，不等待"
+    },
+    {
+      "from": "fwd",
+      "to": "copy",
+      "label": "copy_to_cpu(k)",
+      "note": "copy_stream.wait_stream(forward)"
+    },
+    {
+      "from": "sched",
+      "to": "rq",
+      "label": "append result(k)",
+      "note": "batch.copy() 快照"
+    },
+    {
+      "from": "rq",
+      "to": "sched",
+      "label": "process result(k-1)",
+      "note": "唯一硬同步点"
+    },
+    {
+      "from": "sched",
+      "to": "sched",
+      "label": "schedule(k+1)",
+      "note": "与 forward(k) 并行"
+    },
+    {
+      "from": "sched",
+      "to": "fwd",
+      "label": "run_batch(k+1)",
+      "note": "input_ids 由 future_map 取"
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "type": "flow",
+  "title": "TP=2 / PP=2 时一次 forward 的通信点",
+  "subtitle": "Column/Row parallel linear 的 all-reduce、PP 的 send/recv；以 TP rank 0 代表整组",
+  "width": 1240,
+  "stepHeight": 60,
+  "actors": [
+    {
+      "id": "sched",
+      "label": "Scheduler",
+      "kind": "blue"
+    },
+    {
+      "id": "tp0",
+      "label": "TP rank 0",
+      "sub": "GPU g0",
+      "kind": "green"
+    },
+    {
+      "id": "ar",
+      "label": "TP all-reduce",
+      "sub": "NCCL / pynccl",
+      "kind": "accent"
+    },
+    {
+      "id": "tp1",
+      "label": "TP rank 1",
+      "sub": "GPU g1",
+      "kind": "green"
+    },
+    {
+      "id": "pp",
+      "label": "PP next stage",
+      "sub": "GPU g2",
+      "kind": "purple"
+    }
+  ],
+  "steps": [
+    {
+      "from": "sched",
+      "to": "tp0",
+      "label": "ScheduleBatch",
+      "note": "同一 batch 在两个 rank 都构造"
+    },
+    {
+      "from": "tp0",
+      "to": "tp0",
+      "label": "qkv / gate_up GEMM",
+      "note": "列并行：本地权重分片，无通信"
+    },
+    {
+      "from": "tp0",
+      "to": "ar",
+      "label": "o_proj 部分和 [T,H]",
+      "note": "RowParallelLinear"
+    },
+    {
+      "from": "tp1",
+      "to": "ar",
+      "label": "o_proj 部分和 [T,H]",
+      "note": "同一次 collective 的另一半"
+    },
+    {
+      "from": "ar",
+      "to": "tp0",
+      "label": "summed o_proj",
+      "note": "ring all-reduce 后每 rank 都有完整结果"
+    },
+    {
+      "from": "ar",
+      "to": "tp1",
+      "label": "summed o_proj",
+      "note": "同一份结果"
+    },
+    {
+      "from": "tp0",
+      "to": "pp",
+      "label": "PP send hidden [T,H]",
+      "note": "pp_group.send_tensor_dict"
+    },
+    {
+      "from": "pp",
+      "to": "tp0",
+      "label": "logits / proxy 回传",
+      "note": "last stage 采样后按环回传"
+    },
+    {
+      "from": "tp0",
+      "to": "sched",
+      "label": "next_token_ids",
+      "note": "BatchTokenIDOut 进入 detokenizer"
+    }
+  ]
+}

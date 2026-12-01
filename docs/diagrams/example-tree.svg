@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="438" viewBox="0 0 1000 438" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif">
+<title>Radix tree 命中与分裂（示意）</title>
+<rect x="0" y="0" width="1000" height="438" rx="12" fill="#0e1118"/>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff7a3c"/></marker>
+<marker id="arrow-dim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#97a3b4"/></marker>
+<marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker>
+</defs>
+<text x="28" y="40" font-size="20" font-weight="650" fill="#e4e9f1">Radix tree 命中与分裂（示意）</text>
+<text x="28" y="64" font-size="12.5" fill="#97a3b4">节点存 token 序列；命中只共享公共前缀</text>
+<line x1="28" y1="78" x2="972" y2="78" stroke="#2a3548" stroke-width="1"/>
+<rect x="188.90000000000003" y="118" width="76" height="40" rx="9" fill="#111722" stroke="#2a3548" stroke-width="1.2"/><text x="226.90000000000003" y="138.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">root</text>
+<path d="M226.90000000000003,158 C226.90000000000003,186.0 136.60000000000002,186.0 136.60000000000002,214" fill="none" stroke="#3fb950" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="96.40000000000002" y="214" width="80.4" height="50" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="136.60000000000002" y="239.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">&quot;Hello&quot;</text>
+<text x="136.60000000000002" y="254" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">5 tok</text>
+<path d="M136.60000000000002,264 C136.60000000000002,287.0 83.80000000000001,287.0 83.80000000000001,310" fill="none" stroke="#3fb950" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="90.20000000000002" y="278.0" width="40.0" height="16" rx="8" fill="#0e1118" stroke="#2a3548"/><text x="110.20000000000002" y="287.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">match</text>
+<rect x="40" y="310" width="87.60000000000001" height="50" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="83.80000000000001" y="335.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">&quot; world&quot;</text>
+<text x="83.80000000000001" y="350" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">6 tok</text>
+<path d="M136.60000000000002,264 C136.60000000000002,287.0 189.40000000000003,287.0 189.40000000000003,310" fill="none" stroke="#ff7a3c" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="143.00000000000003" y="278.0" width="40.0" height="16" rx="8" fill="#0e1118" stroke="#2a3548"/><text x="163.00000000000003" y="287.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">split</text>
+<rect x="145.60000000000002" y="310" width="87.60000000000001" height="50" rx="9" fill="#2a1a12" stroke="#ff7a3c" stroke-width="1.2"/><text x="189.40000000000003" y="335.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#ffb86b" text-anchor="middle" dominant-baseline="central">&quot; there&quot;</text>
+<text x="189.40000000000003" y="350" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">6 tok</text>
+<path d="M226.90000000000003,158 C226.90000000000003,186.0 317.20000000000005,186.0 317.20000000000005,214" fill="none" stroke="#ff7a3c" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="279.20000000000005" y="214" width="76" height="50" rx="9" fill="#141924" stroke="#2a3548" stroke-width="1.2"/><text x="317.20000000000005" y="239.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">&quot;Hi&quot;</text>
+<text x="317.20000000000005" y="254" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">2 tok</text>
+</svg>

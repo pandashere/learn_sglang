@@ -1,0 +1,58 @@
+{
+  "type": "flow",
+  "title": "一次 forward 的数据流",
+  "subtitle": "ModelRunner.forward → embedding → N × DecoderLayer（attention + MLP）→ LogitsProcessor → Sampler",
+  "width": 1240,
+  "actors": [
+    {"id": "mr", "label": "ModelRunner", "kind": "accent", "sub": "forward() :1990"},
+    {"id": "emb", "label": "Embedding", "sub": "VocabParallelEmbedding"},
+    {"id": "layer", "label": "DecoderLayer × N", "kind": "blue", "sub": "attn → MLP"},
+    {"id": "logits", "label": "LogitsProcessor", "sub": "lm_head + 取最后一行"},
+    {"id": "samp", "label": "Sampler", "kind": "green", "sub": "sampling_pipeline"}
+  ],
+  "steps": [
+    {
+      "from": "mr",
+      "to": "emb",
+      "label": "input_ids",
+      "note": "num_tokens = Σ seq_lens（extend）/ bs（decode）"
+    },
+    {
+      "from": "emb",
+      "to": "layer",
+      "label": "hidden_states",
+      "note": "[num_tokens, hidden]；TP 下带一次 all-reduce"
+    },
+    {
+      "from": "layer",
+      "to": "layer",
+      "label": "逐层：attention → MLP",
+      "note": "K/V 写入 out_cache_loc；每层 attention 与 MLP 各一次 all-reduce"
+    },
+    {
+      "from": "layer",
+      "to": "logits",
+      "label": "last hidden",
+      "note": "只取每条序列的最后一行 → [#seq, hidden]"
+    },
+    {
+      "from": "logits",
+      "to": "samp",
+      "label": "next_token_logits",
+      "note": "[#seq, vocab]（vocab 可能先按 TP 分片）"
+    },
+    {
+      "from": "samp",
+      "to": "mr",
+      "label": "next_token_ids",
+      "color": "green",
+      "note": "[#seq] int32；greedy 走 argmax kernel"
+    },
+    {
+      "from": "mr",
+      "to": "mr",
+      "label": "ModelRunnerOutput{logits_output, can_run_graph}",
+      "noPacket": true
+    }
+  ]
+}

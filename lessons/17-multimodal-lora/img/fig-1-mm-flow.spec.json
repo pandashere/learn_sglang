@@ -1,0 +1,96 @@
+{
+  "type": "flow",
+  "title": "一张图的旅程：processor → 占位符 → encoder → embedding → decoder",
+  "subtitle": "encoder 只在 prefill 跑一次；它的输出按占位符行 scatter 进 token embedding",
+  "width": 1220,
+  "actors": [
+    {
+      "id": "http",
+      "label": "HTTP",
+      "kind": "blue"
+    },
+    {
+      "id": "proc",
+      "label": "Processor",
+      "kind": "accent",
+      "sub": "tokenizer 进程"
+    },
+    {
+      "id": "worker",
+      "label": "TP Worker",
+      "kind": "default"
+    },
+    {
+      "id": "vit",
+      "label": "ViT encoder",
+      "kind": "yellow"
+    },
+    {
+      "id": "lm",
+      "label": "Decoder LM",
+      "kind": "green"
+    },
+    {
+      "id": "detok",
+      "label": "Detokenizer",
+      "kind": "purple"
+    }
+  ],
+  "steps": [
+    {
+      "from": "http",
+      "to": "proc",
+      "label": "image_url + prompt"
+    },
+    {
+      "from": "proc",
+      "to": "proc",
+      "label": "resize → 占位符"
+    },
+    {
+      "from": "proc",
+      "to": "worker",
+      "label": "mm_inputs",
+      "note": "占位符 id 绑定内容哈希"
+    },
+    {
+      "from": "worker",
+      "to": "vit",
+      "label": "pixel_values + grid_thw"
+    },
+    {
+      "from": "vit",
+      "to": "worker",
+      "label": "image_embeds",
+      "color": "green"
+    },
+    {
+      "from": "worker",
+      "to": "worker",
+      "label": "resize → 占位符"
+    },
+    {
+      "from": "worker",
+      "to": "lm",
+      "label": "input_embeds"
+    },
+    {
+      "from": "lm",
+      "to": "worker",
+      "label": "logits / next token",
+      "color": "blue"
+    },
+    {
+      "from": "worker",
+      "to": "detok",
+      "label": "token ids"
+    },
+    {
+      "from": "detok",
+      "to": "http",
+      "label": "text",
+      "dashed": true,
+      "color": "blue"
+    }
+  ]
+}

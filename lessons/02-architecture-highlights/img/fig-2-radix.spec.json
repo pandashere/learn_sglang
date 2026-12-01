@@ -1,0 +1,20 @@
+{
+  "type": "tree",
+  "title": "RadixAttention：共享前缀，分叉后缀",
+  "subtitle": "同一棵树上，绿色路径是已缓存并命中；橙色是本次新插入的分叉",
+  "width": 1080,
+  "root": {
+    "label": "root", "kind": "ghost",
+    "children": [
+      {"label": "system: \"You are…\"", "sub": "18 tok", "kind": "green", "edge": "hit", "edge_label": "hit",
+       "children": [
+         {"label": "\"Q: what is KV?\"", "sub": "7 tok", "kind": "green", "edge": "hit", "edge_label": "hit",
+          "children": [
+            {"label": "\"A: it is…\"", "sub": "12 tok", "kind": "accent", "edge": "miss", "edge_label": "new"},
+            {"label": "\"A: cache…\"", "sub": "9 tok", "kind": "default", "edge": "miss"}
+          ]},
+         {"label": "\"Q: radix?\"", "sub": "6 tok", "kind": "default", "edge": "miss"}
+       ]}
+    ]
+  }
+}

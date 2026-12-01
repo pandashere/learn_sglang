@@ -1,0 +1,99 @@
+{
+  "type": "flow",
+  "title": "一步约束解码：从 schema 到 mask 再到 FSM 推进",
+  "subtitle": "编译在 host 线程池异步完成；mask 在每次采样前按 FSM 当前状态生成",
+  "width": 1220,
+  "actors": [
+    {
+      "id": "client",
+      "label": "Client",
+      "kind": "blue"
+    },
+    {
+      "id": "gm",
+      "label": "Scheduler+Grammar",
+      "kind": "accent",
+      "sub": "GrammarManager"
+    },
+    {
+      "id": "pool",
+      "label": "编译线程池",
+      "kind": "default"
+    },
+    {
+      "id": "be",
+      "label": "GrammarBackend",
+      "kind": "green"
+    },
+    {
+      "id": "samp",
+      "label": "Sampler (GPU)",
+      "kind": "yellow"
+    },
+    {
+      "id": "out",
+      "label": "Parser / SSE",
+      "kind": "purple"
+    }
+  ],
+  "steps": [
+    {
+      "from": "client",
+      "to": "gm",
+      "label": "json_schema / regex",
+      "note": "放进 SamplingParams"
+    },
+    {
+      "from": "gm",
+      "to": "pool",
+      "label": "submit 编译",
+      "note": "req 留在 grammar_queue"
+    },
+    {
+      "from": "pool",
+      "to": "gm",
+      "label": "Future done",
+      "color": "green"
+    },
+    {
+      "from": "gm",
+      "to": "be",
+      "label": "copy() 一份/请求"
+    },
+    {
+      "from": "be",
+      "to": "samp",
+      "label": "fill_vocab_mask",
+      "note": "每步按 FSM 状态重算"
+    },
+    {
+      "from": "samp",
+      "to": "samp",
+      "label": "-inf → softmax → 采样"
+    },
+    {
+      "from": "samp",
+      "to": "gm",
+      "label": "next_token_ids",
+      "color": "blue"
+    },
+    {
+      "from": "gm",
+      "to": "be",
+      "label": "accept_token 推进"
+    },
+    {
+      "from": "be",
+      "to": "out",
+      "label": "terminated / EOS",
+      "color": "green"
+    },
+    {
+      "from": "out",
+      "to": "client",
+      "label": "SSE chunk",
+      "dashed": true,
+      "color": "blue"
+    }
+  ]
+}

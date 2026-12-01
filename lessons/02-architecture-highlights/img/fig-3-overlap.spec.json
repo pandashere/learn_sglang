@@ -1,0 +1,18 @@
+{
+  "type": "flow",
+  "title": "重叠调度：CPU 在 GPU 算第 N 步时准备第 N+1 步",
+  "subtitle": "event_loop_overlap：先取上一批结果，再组下一批，然后把下一批发射给 GPU",
+  "width": 1080,
+  "actors": [
+    {"id": "sched", "label": "Scheduler (CPU)", "kind": "green"},
+    {"id": "gpu", "label": "Worker (GPU)", "kind": "accent"},
+    {"id": "out", "label": "输出/回包", "kind": "blue"}
+  ],
+  "steps": [
+    {"from": "sched", "to": "gpu", "label": "launch batch N"},
+    {"from": "gpu", "to": "sched", "label": "batch N-1 结果", "color": "green", "dashed": true, "note": "与 N 的计算并行"},
+    {"from": "sched", "to": "out", "label": "处理 N-1 的 token"},
+    {"from": "sched", "to": "gpu", "label": "launch batch N+1", "note": "组批在 GPU 忙时完成"},
+    {"from": "gpu", "to": "sched", "label": "batch N 结果", "color": "green", "dashed": true}
+  ]
+}

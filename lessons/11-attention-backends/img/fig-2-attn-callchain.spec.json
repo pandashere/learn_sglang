@@ -1,0 +1,60 @@
+{
+  "type": "flow",
+  "title": "一次 attention 调用：从层到 kernel 再回到层",
+  "subtitle": "RadixAttention.forward → AttentionBackend.forward → forward_decode / forward_extend → KV 写入 → kernel",
+  "width": 1260,
+  "actors": [
+    {"id": "layer", "label": "RadixAttention", "kind": "accent", "sub": "每层一个实例"},
+    {"id": "backend", "label": "AttentionBackend", "sub": "get_attn_backend()"},
+    {"id": "fd", "label": "forward_decode", "kind": "blue", "sub": "或 forward_extend"},
+    {"id": "kv", "label": "KV 写入", "kind": "yellow", "sub": "kv_layers.layer(id).store"},
+    {"id": "kernel", "label": "kernel", "kind": "green", "sub": "flashinfer wrapper / triton"}
+  ],
+  "steps": [
+    {
+      "from": "backend",
+      "to": "backend",
+      "label": "init_forward_metadata(fb)",
+      "note": "每个 forward 调一次，建本 batch 的 page table / indptr"
+    },
+    {
+      "from": "layer",
+      "to": "backend",
+      "label": "backend.forward(q, k, v, layer, fb)",
+      "note": "按 forward_mode 分派（IDLE / DECODE / EXTEND）"
+    },
+    {
+      "from": "backend",
+      "to": "fd",
+      "label": "is_decode()",
+      "note": "否则走 forward_extend（prefill / verify / draft）"
+    },
+    {
+      "from": "fd",
+      "to": "kv",
+      "label": "store(loc, k, v)",
+      "note": "loc = out_cache_loc（[bs] 或 [num_tokens]）"
+    },
+    {
+      "from": "fd",
+      "to": "kernel",
+      "label": "wrapper.forward(q, kv_cache)",
+      "note": "MLA 走 BatchMLAPagedAttentionWrapper.run"
+    },
+    {
+      "from": "kernel",
+      "to": "kv",
+      "label": "按 kv_indices / page table 读 KV",
+      "dashed": true,
+      "noPacket": true,
+      "note": "读的是整个 history，不只本轮写入的槽"
+    },
+    {
+      "from": "kernel",
+      "to": "layer",
+      "label": "o",
+      "color": "green",
+      "note": "[num_tokens, heads × head_dim]"
+    }
+  ]
+}

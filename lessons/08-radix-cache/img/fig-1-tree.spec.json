@@ -1,0 +1,62 @@
+{
+  "type": "tree",
+  "title": "Radix tree：公共前缀只存一份 KV",
+  "subtitle": "value 存该段每个 token 的 KV slot 号（v[a:b]）；绿色边＝命中路径",
+  "width": 580,
+  "rowHeight": 104,
+  "root": {
+    "label": "root",
+    "sub": "key=[] lr=1",
+    "kind": "ghost",
+    "children": [
+      {
+        "label": "\"SYS: You are\"",
+        "sub": "5 tok · v[1:6]",
+        "kind": "green",
+        "edge": "hit",
+        "edge_label": "match 5",
+        "children": [
+          {
+            "label": "\" a tutor.\"",
+            "sub": "3 tok · v[6:9] lr=1",
+            "kind": "yellow",
+            "edge": "hit",
+            "edge_label": "match 3",
+            "children": [
+              {
+                "label": "\"Q: KV?\"",
+                "sub": "3 tok · v[9:12]",
+                "kind": "green",
+                "edge": "hit",
+                "edge_label": "match 3"
+              }
+            ]
+          },
+          {
+            "label": "\" a poet.\"",
+            "sub": "3 tok · v[6:9]",
+            "kind": "default",
+            "edge": "hit",
+            "edge_label": "match 3",
+            "children": [
+              {
+                "label": "\"Q: haiku\"",
+                "sub": "3 tok · v[12:15]",
+                "kind": "default",
+                "edge": "miss",
+                "edge_label": "新分支"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "\"SYS: 你是\"",
+        "sub": "4 tok · v[15:19]",
+        "kind": "default",
+        "edge": "miss",
+        "edge_label": "extra_key 不同"
+      }
+    ]
+  }
+}

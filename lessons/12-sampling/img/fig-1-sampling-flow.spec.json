@@ -1,0 +1,110 @@
+{
+  "type": "flow",
+  "title": "一次 decode 步：从 logits 到 SSE chunk",
+  "subtitle": "penalty → grammar mask → logit_bias → temperature/softmax → top-p/top-k → sample → detokenize → stream",
+  "width": 1240,
+  "stepHeight": 62,
+  "actors": [
+    {
+      "id": "logits",
+      "label": "Model logits",
+      "kind": "blue"
+    },
+    {
+      "id": "penalty",
+      "label": "PenaltyTables",
+      "sub": "device",
+      "kind": "accent"
+    },
+    {
+      "id": "grammar",
+      "label": "GrammarMask",
+      "sub": "host bitmask → device"
+    },
+    {
+      "id": "bias",
+      "label": "LogitBiasStore",
+      "sub": "device"
+    },
+    {
+      "id": "sampler",
+      "label": "Sampler",
+      "sub": "softmax + filter + draw",
+      "kind": "green"
+    },
+    {
+      "id": "detok",
+      "label": "DetokenizerManager",
+      "sub": "incremental decode",
+      "kind": "purple"
+    },
+    {
+      "id": "client",
+      "label": "SSE client",
+      "sub": "BatchStrOut",
+      "kind": "blue"
+    }
+  ],
+  "steps": [
+    {
+      "from": "logits",
+      "to": "penalty",
+      "label": "in-place 加/缩放",
+      "note": "step_penalties.apply(logits)"
+    },
+    {
+      "from": "penalty",
+      "to": "grammar",
+      "label": "masked logits",
+      "note": "grammar 只把不允许的 token 置 -inf"
+    },
+    {
+      "from": "grammar",
+      "to": "bias",
+      "label": "allowed logits",
+      "note": "bitmask 在 CPU 填好再 H2D"
+    },
+    {
+      "from": "bias",
+      "to": "sampler",
+      "label": "biased logits",
+      "note": "logit_bias 最后加，不能复活 -inf"
+    },
+    {
+      "from": "sampler",
+      "to": "sampler",
+      "label": "logits / T → softmax",
+      "note": "T=0.7 时等价于先除再 softmax"
+    },
+    {
+      "from": "sampler",
+      "to": "sampler",
+      "label": "top-p 0.9 / top-k 截断",
+      "note": "在 probs 上保留 nucleus"
+    },
+    {
+      "from": "sampler",
+      "to": "sampler",
+      "label": "multinomial 抽样",
+      "note": "返回 [bs] token ids"
+    },
+    {
+      "from": "sampler",
+      "to": "detok",
+      "label": "BatchTokenIDOut",
+      "note": "ids + logprobs，可能攒了多个 token"
+    },
+    {
+      "from": "detok",
+      "to": "detok",
+      "label": "surr/read 增量解码",
+      "note": "半个 UTF-8 字节先不提交"
+    },
+    {
+      "from": "detok",
+      "to": "client",
+      "label": "BatchStrOut → SSE",
+      "note": "output_strs + finish_reason"
+    }
+  ]
+}

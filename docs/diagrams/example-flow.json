@@ -1,0 +1,24 @@
+{
+  "type": "flow",
+  "title": "一次 chat 请求的数据流（示意）",
+  "subtitle": "HTTP → TokenizerManager → Scheduler → TP Worker → DetokenizerManager → SSE",
+  "width": 1200,
+  "actors": [
+    {"id": "client", "label": "Client", "kind": "blue"},
+    {"id": "front", "label": "HTTP Server", "kind": "accent"},
+    {"id": "tok", "label": "TokenizerManager"},
+    {"id": "sched", "label": "Scheduler", "kind": "green"},
+    {"id": "worker", "label": "TP Worker"},
+    {"id": "detok", "label": "DetokenizerManager"}
+  ],
+  "steps": [
+    {"from": "client", "to": "front", "label": "POST /v1/chat/completions", "note": "JSON body"},
+    {"from": "front", "to": "tok", "label": "GenerateReqInput"},
+    {"from": "tok", "to": "sched", "label": "TokenizedReq", "note": "input_ids + sampling_params"},
+    {"from": "sched", "to": "worker", "label": "ScheduleBatch", "note": "每步重新组批"},
+    {"from": "worker", "to": "sched", "label": "logits / next token", "color": "green"},
+    {"from": "sched", "to": "detok", "label": "BatchTokenIDOut"},
+    {"from": "detok", "to": "front", "label": "BatchStrOut"},
+    {"from": "front", "to": "client", "label": "SSE: data: {...}", "dashed": true, "color": "blue"}
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "type": "tree",
+  "title": "EAGLE 草稿树与接受路径（topk=2，两步）",
+  "subtitle": "绿色边 = 被目标模型接受；橙色边 = 拒绝。接受路径之外的分支，其 KV 槽不再提交",
+  "width": 1100,
+  "rowHeight": 104,
+  "root": {"label": "已提交前缀", "sub": "committed len = L", "kind": "ghost", "children": [
+    {"label": "draft① a", "sub": "step 1 / top-1", "kind": "green", "edge": "hit", "edge_label": "accept",
+     "children": [
+       {"label": "draft② b", "sub": "step 2 / top-1", "kind": "green", "edge": "hit", "edge_label": "accept",
+        "children": [
+          {"label": "bonus c", "sub": "目标模型 argmax", "kind": "accent", "edge": "hit", "edge_label": "emit"}
+        ]},
+       {"label": "draft② b′", "sub": "step 2 / top-2", "kind": "default", "edge": "miss", "edge_label": "reject"}
+     ]},
+    {"label": "draft① a′", "sub": "step 1 / top-2", "kind": "default", "edge": "miss", "edge_label": "reject"}
+  ]}
+}

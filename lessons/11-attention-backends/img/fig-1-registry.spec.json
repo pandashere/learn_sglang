@@ -1,0 +1,62 @@
+{
+  "type": "arch",
+  "title": "attention 后端：从参数到实例的两段解析",
+  "subtitle": "启动期在 arg_groups 里定字符串，runner 期在 attention_backend_setup 里查表建实例",
+  "width": 1240,
+  "rows": [
+    {
+      "label": "启动期 · 参数解析（arg_groups/）",
+      "height": 54,
+      "nodes": [
+        {"id": "flag", "label": "--attention-backend", "kind": "accent", "mono": true},
+        {"id": "def", "label": "get_default_attn_backend()", "kind": "yellow", "mono": true},
+        {"id": "over", "label": "page / dtype 约束覆盖", "kind": "yellow"}
+      ]
+    },
+    {
+      "label": "runner 期 · 解析与建实例（model_runner_components/）",
+      "height": 54,
+      "nodes": [
+        {"id": "resolve", "label": "resolve_attention_backend_strs()", "kind": "blue", "mono": true},
+        {"id": "build", "label": "build_attention_backends()", "kind": "blue", "mono": true},
+        {"id": "comp", "label": "_build_resolved_backend()", "kind": "blue", "mono": true}
+      ]
+    },
+    {
+      "label": "组合层（同一个对象对外仍是一个 AttentionBackend）",
+      "height": 54,
+      "nodes": [
+        {"id": "reg", "label": "ATTENTION_BACKENDS[name]", "kind": "purple", "mono": true},
+        {"id": "hyb", "label": "HybridAttnBackend", "mono": true},
+        {"id": "tbo", "label": "TboAttnBackend", "mono": true},
+        {"id": "wrap", "label": "attn_backend_wrapper", "mono": true}
+      ]
+    },
+    {
+      "label": "叶子后端 · 本快照主流五个",
+      "height": 54,
+      "nodes": [
+        {"id": "fi", "label": "flashinfer", "kind": "green", "mono": true},
+        {"id": "fa", "label": "fa3 / fa4", "kind": "green", "mono": true},
+        {"id": "tri", "label": "triton", "kind": "green", "mono": true},
+        {"id": "mla", "label": "flashinfer_mla / trtllm_mla", "kind": "green", "mono": true},
+        {"id": "cdsl", "label": "cutedsl_mla（decode-only）", "kind": "green"}
+      ]
+    }
+  ],
+  "links": [
+    {"from": "flag", "to": "def", "label": "未指定时"},
+    {"from": "def", "to": "over"},
+    {"from": "over", "to": "resolve", "label": "最终字符串"},
+    {"from": "resolve", "to": "build"},
+    {"from": "build", "to": "comp"},
+    {"from": "comp", "to": "reg", "label": "按名字查表"},
+    {"from": "build", "to": "hyb", "label": "prefill ≠ decode", "color": "blue"},
+    {"from": "build", "to": "tbo", "label": "TBO 开启", "color": "blue"},
+    {"from": "reg", "to": "fi", "color": "green"},
+    {"from": "reg", "to": "fa", "color": "green"},
+    {"from": "reg", "to": "tri", "color": "green"},
+    {"from": "reg", "to": "mla", "color": "green"},
+    {"from": "reg", "to": "cdsl", "color": "green"}
+  ]
+}

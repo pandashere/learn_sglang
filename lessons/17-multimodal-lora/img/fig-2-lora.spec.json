@@ -1,0 +1,229 @@
+{
+  "type": "arch",
+  "title": "LoRA 的挂载：管理、内存池、分段 GEMM 与层包装",
+  "subtitle": "适配器权重常驻 slot；每个 batch 只把 weight_indices / rank / scaling 交给 kernel",
+  "width": 1180,
+  "rows": [
+    {
+      "label": "request",
+      "nodes": [
+        {
+          "id": "req",
+          "label": "request + lora_id",
+          "kind": "blue"
+        },
+        {
+          "id": "path",
+          "label": "--lora-paths",
+          "kind": "blue"
+        },
+        {
+          "id": "samp",
+          "label": "sampling / KV key",
+          "kind": "ghost",
+          "sub": "extra_key += lora_id"
+        }
+      ]
+    },
+    {
+      "label": "manager",
+      "nodes": [
+        {
+          "id": "manager",
+          "label": "LoRAManager",
+          "kind": "accent",
+          "sub": "load / validate / prepare"
+        },
+        {
+          "id": "config",
+          "label": "LoRAConfig",
+          "kind": "accent",
+          "sub": "r / alpha / targets"
+        },
+        {
+          "id": "refs",
+          "label": "LoRARef + loras",
+          "kind": "accent"
+        }
+      ]
+    },
+    {
+      "label": "memory pool",
+      "nodes": [
+        {
+          "id": "pool",
+          "label": "LoRAMemoryPool",
+          "kind": "green",
+          "sub": "max_loras_per_batch"
+        },
+        {
+          "id": "lru",
+          "label": "EvictableLRU",
+          "kind": "green",
+          "sub": "pinned 不淘汰"
+        },
+        {
+          "id": "buf",
+          "label": "A/B weight buffers",
+          "kind": "green"
+        }
+      ]
+    },
+    {
+      "label": "batch routing",
+      "nodes": [
+        {
+          "id": "wi",
+          "label": "weight_indices",
+          "kind": "yellow",
+          "sub": "每行一个 slot"
+        },
+        {
+          "id": "seg",
+          "label": "segments",
+          "kind": "yellow",
+          "sub": "按 adapter 排序"
+        },
+        {
+          "id": "perm",
+          "label": "permutation",
+          "kind": "yellow"
+        }
+      ]
+    },
+    {
+      "label": "layer",
+      "nodes": [
+        {
+          "id": "wrap",
+          "label": "BaseLayerWithLoRA",
+          "kind": "purple",
+          "sub": "包装 Linear"
+        },
+        {
+          "id": "base",
+          "label": "base GEMM",
+          "kind": "default",
+          "sub": "原层权重"
+        },
+        {
+          "id": "sgemm",
+          "label": "sgemm A·B",
+          "kind": "purple",
+          "sub": "按段取 adapter"
+        }
+      ]
+    },
+    {
+      "label": "kernel backend",
+      "nodes": [
+        {
+          "id": "triton",
+          "label": "triton",
+          "kind": "default"
+        },
+        {
+          "id": "v2",
+          "label": "triton_v2",
+          "kind": "default"
+        },
+        {
+          "id": "csgmv",
+          "label": "csgmv",
+          "kind": "default"
+        },
+        {
+          "id": "native",
+          "label": "torch_native",
+          "kind": "default"
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": "path",
+      "to": "manager",
+      "label": "load"
+    },
+    {
+      "from": "req",
+      "to": "manager",
+      "label": "prepare_lora_batch"
+    },
+    {
+      "from": "manager",
+      "to": "config"
+    },
+    {
+      "from": "manager",
+      "to": "refs"
+    },
+    {
+      "from": "manager",
+      "to": "pool",
+      "label": "slot"
+    },
+    {
+      "from": "pool",
+      "to": "lru",
+      "dashed": true
+    },
+    {
+      "from": "pool",
+      "to": "buf",
+      "label": "A/B"
+    },
+    {
+      "from": "buf",
+      "to": "wi"
+    },
+    {
+      "from": "wi",
+      "to": "seg",
+      "label": "argsort"
+    },
+    {
+      "from": "seg",
+      "to": "perm"
+    },
+    {
+      "from": "seg",
+      "to": "sgemm",
+      "label": "batch_info"
+    },
+    {
+      "from": "wrap",
+      "to": "base",
+      "label": "base_fn"
+    },
+    {
+      "from": "wrap",
+      "to": "sgemm",
+      "label": "delta"
+    },
+    {
+      "from": "sgemm",
+      "to": "triton"
+    },
+    {
+      "from": "sgemm",
+      "to": "v2"
+    },
+    {
+      "from": "sgemm",
+      "to": "csgmv"
+    },
+    {
+      "from": "sgemm",
+      "to": "native"
+    },
+    {
+      "from": "manager",
+      "to": "samp",
+      "label": "extra_key",
+      "dashed": true,
+      "color": "green"
+    }
+  ]
+}

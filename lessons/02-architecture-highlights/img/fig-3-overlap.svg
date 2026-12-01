@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="512" viewBox="0 0 1080 512" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif">
+<title>重叠调度：CPU 在 GPU 算第 N 步时准备第 N+1 步</title>
+<rect x="0" y="0" width="1080" height="512" rx="12" fill="#0e1118"/>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff7a3c"/></marker>
+<marker id="arrow-dim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#97a3b4"/></marker>
+<marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker>
+</defs>
+<text x="28" y="40" font-size="20" font-weight="650" fill="#e4e9f1">重叠调度：CPU 在 GPU 算第 N 步时准备第 N+1 步</text>
+<text x="28" y="64" font-size="12.5" fill="#97a3b4">event_loop_overlap：先取上一批结果，再组下一批，然后把下一批发射给 GPU</text>
+<line x1="28" y1="78" x2="1052" y2="78" stroke="#2a3548" stroke-width="1"/>
+<line x1="104.625" y1="144" x2="104.625" y2="472" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="540.0" y1="144" x2="540.0" y2="472" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="975.375" y1="144" x2="975.375" y2="472" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<rect x="40.0" y="96" width="129.25" height="40" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="104.625" y="116.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">Scheduler (CPU)</text>
+<rect x="485.5" y="96" width="109.0" height="40" rx="9" fill="#2a1a12" stroke="#ff7a3c" stroke-width="1.2"/><text x="540.0" y="116.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#ffb86b" text-anchor="middle" dominant-baseline="central">Worker (GPU)</text>
+<rect x="923.375" y="96" width="104" height="40" rx="9" fill="#0f2233" stroke="#58a6ff" stroke-width="1.2"/><text x="975.375" y="116.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#9ecbff" text-anchor="middle" dominant-baseline="central">输出/回包</text>
+<line x1="112.625" y1="168" x2="532.0" y2="168" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="269.8425" y="143" width="104.94000000000003" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="322.3125" y="152.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">launch batch N</text>
+<line x1="112.625" y1="168" x2="532.0" y2="168" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="6.10s" begin="0.0s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<line x1="532.0" y1="226" x2="112.625" y2="226" stroke="#3fb950" stroke-width="1.6" opacity="0.9" stroke-dasharray="6 5" marker-end="url(#arrow)"/>
+<rect x="270.7625" y="201" width="103.10000000000001" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="322.3125" y="210.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">batch N-1 结果</text>
+<line x1="532.0" y1="226" x2="112.625" y2="226" stroke="#3fb950" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="6.10s" begin="0.9s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="548.0" y="247" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">与 N 的计算并行</text>
+<line x1="112.625" y1="284" x2="967.375" y2="284" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="479.59499999999997" y="259" width="120.81000000000006" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="540.0" y="268.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">处理 N-1 的 token</text>
+<line x1="112.625" y1="284" x2="967.375" y2="284" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="6.10s" begin="1.8s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<line x1="112.625" y1="342" x2="532.0" y2="342" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="263.6325" y="317" width="117.36000000000004" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="322.3125" y="326.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">launch batch N+1</text>
+<line x1="112.625" y1="342" x2="532.0" y2="342" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="6.10s" begin="2.7s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="112.625" y="363" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">组批在 GPU 忙时完成</text>
+<line x1="532.0" y1="400" x2="112.625" y2="400" stroke="#3fb950" stroke-width="1.6" opacity="0.9" stroke-dasharray="6 5" marker-end="url(#arrow)"/>
+<rect x="276.97249999999997" y="375" width="90.68" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="322.3125" y="384.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">batch N 结果</text>
+<line x1="532.0" y1="400" x2="112.625" y2="400" stroke="#3fb950" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="6.10s" begin="3.6s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="6.10s" begin="0.0s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M112.625,168 L532.0,168"/></circle>
+<circle r="4.5" fill="#3fb950" opacity="0.95"><animateMotion dur="6.10s" begin="0.9s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M532.0,226 L112.625,226"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="6.10s" begin="1.8s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M112.625,284 L967.375,284"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="6.10s" begin="2.7s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M112.625,342 L532.0,342"/></circle>
+<circle r="4.5" fill="#3fb950" opacity="0.95"><animateMotion dur="6.10s" begin="3.6s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M532.0,400 L112.625,400"/></circle>
+<text x="40" y="496" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">每一段箭头就是一次真实的跨组件调用；圆点沿箭头移动 = 数据包。（动画每 6.1s 循环一次）</text>
+</svg>

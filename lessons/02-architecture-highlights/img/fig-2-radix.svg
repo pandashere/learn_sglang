@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="534" viewBox="0 0 1080 534" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif">
+<title>RadixAttention：共享前缀，分叉后缀</title>
+<rect x="0" y="0" width="1080" height="534" rx="12" fill="#0e1118"/>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff7a3c"/></marker>
+<marker id="arrow-dim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#97a3b4"/></marker>
+<marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker>
+</defs>
+<text x="28" y="40" font-size="20" font-weight="650" fill="#e4e9f1">RadixAttention：共享前缀，分叉后缀</text>
+<text x="28" y="64" font-size="12.5" fill="#97a3b4">同一棵树上，绿色路径是已缓存并命中；橙色是本次新插入的分叉</text>
+<line x1="28" y1="78" x2="1052" y2="78" stroke="#2a3548" stroke-width="1"/>
+<rect x="229.60000000000002" y="118" width="76" height="40" rx="9" fill="#111722" stroke="#2a3548" stroke-width="1.2"/><text x="267.6" y="138.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">root</text>
+<path d="M267.6,158 C267.6,186.0 267.6,186.0 267.6,214" fill="none" stroke="#3fb950" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="253.60000000000002" y="177.0" width="28.0" height="16" rx="8" fill="#0e1118" stroke="#2a3548"/><text x="267.6" y="186.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">hit</text>
+<rect x="187.8" y="214" width="159.60000000000002" height="50" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="267.6" y="239.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">system: &quot;You are…&quot;</text>
+<text x="267.6" y="254" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">18 tok</text>
+<path d="M267.6,264 C267.6,287.0 158.20000000000002,287.0 158.20000000000002,310" fill="none" stroke="#3fb950" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="198.90000000000003" y="278.0" width="28.0" height="16" rx="8" fill="#0e1118" stroke="#2a3548"/><text x="212.90000000000003" y="287.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">hit</text>
+<rect x="85.6" y="310" width="145.20000000000005" height="50" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="158.20000000000002" y="335.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">&quot;Q: what is KV?&quot;</text>
+<text x="158.20000000000002" y="350" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">7 tok</text>
+<path d="M158.20000000000002,360 C158.20000000000002,383.0 94.60000000000001,383.0 94.60000000000001,406" fill="none" stroke="#ff7a3c" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="112.4" y="374.0" width="28.0" height="16" rx="8" fill="#0e1118" stroke="#2a3548"/><text x="126.4" y="383.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#97a3b4" text-anchor="middle" dominant-baseline="central">new</text>
+<rect x="40" y="406" width="109.20000000000002" height="50" rx="9" fill="#2a1a12" stroke="#ff7a3c" stroke-width="1.2"/><text x="94.60000000000001" y="431.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#ffb86b" text-anchor="middle" dominant-baseline="central">&quot;A: it is…&quot;</text>
+<text x="94.60000000000001" y="446" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">12 tok</text>
+<path d="M158.20000000000002,360 C158.20000000000002,383.0 221.8,383.0 221.8,406" fill="none" stroke="#ff7a3c" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="167.20000000000002" y="406" width="109.20000000000002" height="50" rx="9" fill="#141924" stroke="#2a3548" stroke-width="1.2"/><text x="221.8" y="431.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">&quot;A: cache…&quot;</text>
+<text x="221.8" y="446" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">9 tok</text>
+<path d="M267.6,264 C267.6,287.0 377.00000000000006,287.0 377.00000000000006,310" fill="none" stroke="#ff7a3c" stroke-width="1.4" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="322.40000000000003" y="310" width="109.20000000000002" height="50" rx="9" fill="#141924" stroke="#2a3548" stroke-width="1.2"/><text x="377.00000000000006" y="335.0" font-size="12.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-weight="650" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">&quot;Q: radix?&quot;</text>
+<text x="377.00000000000006" y="350" font-size="9.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle">6 tok</text>
+</svg>

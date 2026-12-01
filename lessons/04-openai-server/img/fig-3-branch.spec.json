@@ -1,0 +1,43 @@
+{
+  "type": "arch",
+  "title": "流式与非流式在服务层的分叉点",
+  "subtitle": "serving_base.handle_request 是唯一的分叉处；两条路径最终都落到 generate_request",
+  "width": 1180,
+  "rows": [
+    {"label": "路由", "nodes": [
+      {"id": "route", "label": "/v1/chat/completions", "kind": "accent", "mono": true}
+    ]},
+    {"label": "派发", "nodes": [
+      {"id": "base", "label": "serving_base.handle_request", "kind": "blue", "mono": true}
+    ]},
+    {"label": "校验与转换", "nodes": [
+      {"id": "valid", "label": "_validate_request", "mono": true},
+      {"id": "conv", "label": "_convert_to_internal_request", "mono": true}
+    ]},
+    {"label": "分叉 · request.stream", "nodes": [
+      {"id": "sreq", "label": "_handle_streaming_request", "kind": "purple", "mono": true},
+      {"id": "nreq", "label": "_handle_non_streaming_request", "kind": "green", "mono": true}
+    ]},
+    {"label": "取引擎结果", "nodes": [
+      {"id": "sgen", "label": "async for → 逐帧", "mono": true},
+      {"id": "ngen", "label": "__anext__ → 一次", "mono": true}
+    ]},
+    {"label": "回包", "nodes": [
+      {"id": "sse", "label": "SSE + [DONE]", "kind": "purple", "mono": true},
+      {"id": "json", "label": "ChatCompletionResponse", "kind": "green", "mono": true},
+      {"id": "err", "label": "ErrorResponse → 4xx", "kind": "ghost", "mono": true}
+    ]}
+  ],
+  "links": [
+    {"from": "route", "to": "base", "label": "pydantic"},
+    {"from": "base", "to": "valid", "label": "先校验"},
+    {"from": "valid", "to": "conv", "label": "过则转换"},
+    {"from": "conv", "to": "sreq", "label": "stream=true"},
+    {"from": "conv", "to": "nreq", "label": "stream=false"},
+    {"from": "sreq", "to": "sgen", "color": "purple"},
+    {"from": "nreq", "to": "ngen", "color": "green"},
+    {"from": "sgen", "to": "sse", "color": "purple"},
+    {"from": "ngen", "to": "json", "color": "green"},
+    {"from": "sreq", "to": "err", "label": "ValueError", "color": "dim", "dashed": true}
+  ]
+}

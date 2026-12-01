@@ -1,0 +1,35 @@
+{
+  "type": "arch",
+  "title": "一次请求里对象换了几次形态",
+  "subtitle": "每一行是一次进程边界；行内的方框是那一侧真实存在的对象",
+  "width": 1180,
+  "rows": [
+    {"label": "step 0 · HTTP 主进程 · 协议层", "nodes": [
+      {"id": "gen", "label": "GenerateReqInput", "kind": "purple", "mono": true}
+    ]},
+    {"label": "step 1 · ZMQ tokenizer → scheduler", "nodes": [
+      {"id": "tok", "label": "TokenizedGenerateReqInput", "kind": "blue", "mono": true}
+    ]},
+    {"label": "step 2 · scheduler 子进程 · 调度", "nodes": [
+      {"id": "req", "label": "Req", "kind": "green", "mono": true},
+      {"id": "batch", "label": "ScheduleBatch", "kind": "green", "mono": true}
+    ]},
+    {"label": "step 3 · ZMQ scheduler → detokenizer", "nodes": [
+      {"id": "tokout", "label": "BatchTokenIDOutput", "kind": "yellow", "mono": true}
+    ]},
+    {"label": "step 4 · ZMQ detokenizer → tokenizer", "nodes": [
+      {"id": "strout", "label": "BatchStrOutput", "kind": "yellow", "mono": true}
+    ]},
+    {"label": "step 5 · HTTP 主进程 · 序列化", "nodes": [
+      {"id": "frame", "label": "ChatCompletionStreamResponse", "kind": "accent", "mono": true}
+    ]}
+  ],
+  "links": [
+    {"from": "gen", "to": "tok", "label": "tokenize", "color": "blue"},
+    {"from": "tok", "to": "req", "label": "admission", "color": "green"},
+    {"from": "req", "to": "batch", "label": "batch 化", "color": "green"},
+    {"from": "batch", "to": "tokout", "label": "1 token", "color": "accent"},
+    {"from": "tokout", "to": "strout", "label": "detokenize", "color": "accent"},
+    {"from": "strout", "to": "frame", "label": "组装", "color": "purple"}
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "type": "tree",
+  "title": "图 5-3 22 个字段命名空间，以及本章点名的字段住在哪里",
+  "subtitle": "ServerArgs = msgspec.defstruct 把 arg_groups/fields/ 的 12 个文件、22 个命名空间（591 个字段）摊平成一张记录",
+  "width": 1330,
+  "rowHeight": 104,
+  "root": {
+    "label": "ServerArgs",
+    "sub": "591 字段 / 5.5k 行声明",
+    "kind": "accent",
+    "children": [
+      {
+        "label": "schedule",
+        "sub": "调度与显存",
+        "kind": "green",
+        "children": [
+          {
+            "label": "--page-size",
+            "sub": "None→1",
+            "edge": "hit"
+          },
+          {
+            "label": "--chunked-prefill-size",
+            "sub": "None→后端定",
+            "edge": "hit"
+          }
+        ]
+      },
+      {
+        "label": "memory",
+        "sub": "缓存层级",
+        "kind": "yellow",
+        "children": [
+          {
+            "label": "--enable-hierarchical-cache",
+            "sub": "False",
+            "edge": "hit"
+          }
+        ]
+      },
+      {
+        "label": "exec.kernel",
+        "sub": "算子后端",
+        "kind": "purple",
+        "children": [
+          {
+            "label": "--attention-backend",
+            "sub": "None→自动探测",
+            "edge": "hit"
+          }
+        ]
+      },
+      {
+        "label": "spec",
+        "sub": "投机解码",
+        "kind": "blue",
+        "children": [
+          {
+            "label": "--speculative-algorithm",
+            "sub": "None",
+            "edge": "miss"
+          }
+        ]
+      },
+      {
+        "label": "parallel",
+        "sub": "拓扑",
+        "kind": "blue",
+        "children": [
+          {
+            "label": "--tp-size",
+            "sub": "1",
+            "edge": "hit"
+          }
+        ]
+      }
+    ]
+  }
+}

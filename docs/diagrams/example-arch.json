@@ -1,0 +1,32 @@
+{
+  "type": "arch",
+  "title": "SGLang 进程与组件（示意）",
+  "width": 1100,
+  "rows": [
+    {"label": "client", "nodes": [{"id": "c", "label": "OpenAI SDK", "kind": "blue"}]},
+    {"label": "serving", "nodes": [
+      {"id": "http", "label": "HTTP Server", "kind": "accent"},
+      {"id": "tm", "label": "TokenizerManager"},
+      {"id": "dm", "label": "DetokenizerManager"}
+    ]},
+    {"label": "engine", "nodes": [
+      {"id": "sched", "label": "Scheduler", "kind": "green"},
+      {"id": "cache", "label": "RadixCache"},
+      {"id": "pool", "label": "TokenPool"}
+    ]},
+    {"label": "workers", "nodes": [
+      {"id": "w0", "label": "TP Worker 0"},
+      {"id": "w1", "label": "TP Worker 1"}
+    ]}
+  ],
+  "links": [
+    {"from": "c", "to": "http", "label": "HTTP"},
+    {"from": "http", "to": "tm"},
+    {"from": "tm", "to": "sched", "label": "IPC"},
+    {"from": "sched", "to": "w0"},
+    {"from": "sched", "to": "w1"},
+    {"from": "w0", "to": "sched", "color": "green", "dashed": true},
+    {"from": "sched", "to": "dm"},
+    {"from": "dm", "to": "http", "color": "dim"}
+  ]
+}

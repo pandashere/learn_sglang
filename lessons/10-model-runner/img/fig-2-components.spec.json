@@ -1,0 +1,47 @@
+{
+  "type": "arch",
+  "title": "ModelRunner 的内部组件与构建顺序",
+  "subtitle": "同一个 runner 由四个启动阶段搭起来；每个阶段只消费上一阶段的产物",
+  "width": 1100,
+  "rows": [
+    {
+      "label": "① ModelRunner.__init__ · 采样器与权重（initialize）",
+      "height": 52,
+      "nodes": [
+        {"id": "sampler", "label": "sampler = create_sampler()", "kind": "green", "mono": true},
+        {"id": "model", "label": "model（load_model）", "kind": "purple"}
+      ]
+    },
+    {
+      "label": "② alloc_memory_pool · KV 池与请求槽（第 9 章）",
+      "height": 52,
+      "nodes": [
+        {"id": "req", "label": "req_to_token_pool", "mono": true},
+        {"id": "kv", "label": "token_to_kv_pool", "mono": true},
+        {"id": "sp", "label": "sampling_pipeline", "mono": true}
+      ]
+    },
+    {
+      "label": "③ init_attention_backends · 按 (prefill, decode) 建后端（第 11 章）",
+      "height": 52,
+      "nodes": [
+        {"id": "attn", "label": "attn_backend", "kind": "blue", "mono": true}
+      ]
+    },
+    {
+      "label": "④ init_cuda_graphs · 三个执行体，forward 时按 ForwardMode 选一个",
+      "height": 52,
+      "nodes": [
+        {"id": "eager", "label": "eager_runner", "mono": true},
+        {"id": "prefill", "label": "prefill_cuda_graph_runner", "mono": true},
+        {"id": "decode", "label": "decode_cuda_graph_runner", "mono": true}
+      ]
+    }
+  ],
+  "links": [
+    {"from": "sampler", "to": "sp", "color": "green", "label": "包装"},
+    {"from": "kv", "to": "attn", "color": "blue", "label": "kv_layers"},
+    {"from": "attn", "to": "prefill", "label": "metadata 可捕获"},
+    {"from": "attn", "to": "decode", "label": "metadata 可捕获"}
+  ]
+}

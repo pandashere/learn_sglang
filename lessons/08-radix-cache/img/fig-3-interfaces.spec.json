@@ -1,0 +1,28 @@
+{
+  "type": "arch",
+  "title": "RadixCache 在请求路径上的三个接口面",
+  "subtitle": "调度期只读树，执行后写树；树的 value 与请求 row 指向同一批 KV slot",
+  "width": 1200,
+  "rows": [
+    {"label": "caller", "nodes": [
+      {"id": "policy", "label": "schedule_policy", "kind": "blue"},
+      {"id": "retire", "label": "request_retirer", "kind": "blue"}
+    ]},
+    {"label": "prefix cache", "nodes": [
+      {"id": "match", "label": "match_prefix", "kind": "green"},
+      {"id": "ins", "label": "insert / checkpoint", "kind": "green"},
+      {"id": "evict", "label": "evict / inc_lock_ref", "kind": "green"}
+    ]},
+    {"label": "storage", "nodes": [
+      {"id": "reqpool", "label": "ReqToTokenPool"},
+      {"id": "alloc", "label": "TokenToKVPoolAllocator", "kind": "accent"}
+    ]}
+  ],
+  "links": [
+    {"from": "policy", "to": "match", "label": "LPM 排序"},
+    {"from": "retire", "to": "ins", "label": "checkpoint"},
+    {"from": "retire", "to": "evict", "label": "unlock"},
+    {"from": "ins", "to": "reqpool", "label": "write row", "color": "green"},
+    {"from": "evict", "to": "alloc", "label": "free_segment", "color": "accent"}
+  ]
+}

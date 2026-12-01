@@ -1,0 +1,117 @@
+{
+  "type": "arch",
+  "title": "SGLang 仓库的分层",
+  "subtitle": "北向协议 → 控制面 → 执行面 → 存储面；Rust 组件在两侧各有一席",
+  "width": 1150,
+  "rows": [
+    {
+      "label": "northbound",
+      "nodes": [
+        {
+          "id": "http",
+          "label": "HTTP / OpenAI API",
+          "kind": "accent"
+        },
+        {
+          "id": "router",
+          "label": "Rust router",
+          "kind": "yellow"
+        }
+      ]
+    },
+    {
+      "label": "control plane",
+      "nodes": [
+        {
+          "id": "tm",
+          "label": "TokenizerManager"
+        },
+        {
+          "id": "sched",
+          "label": "Scheduler × TP",
+          "kind": "green"
+        },
+        {
+          "id": "dm",
+          "label": "DetokenizerManager"
+        }
+      ]
+    },
+    {
+      "label": "execution plane",
+      "nodes": [
+        {
+          "id": "worker",
+          "label": "TpModelWorker"
+        },
+        {
+          "id": "runner",
+          "label": "ModelRunner",
+          "kind": "blue"
+        },
+        {
+          "id": "layers",
+          "label": "layers / kernels",
+          "kind": "purple"
+        }
+      ]
+    },
+    {
+      "label": "storage",
+      "nodes": [
+        {
+          "id": "radix",
+          "label": "RadixCache",
+          "kind": "green"
+        },
+        {
+          "id": "pool",
+          "label": "KV memory pool",
+          "kind": "blue"
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": "http",
+      "to": "tm",
+      "label": "HTTP"
+    },
+    {
+      "from": "tm",
+      "to": "sched",
+      "label": "ZMQ"
+    },
+    {
+      "from": "sched",
+      "to": "worker"
+    },
+    {
+      "from": "worker",
+      "to": "runner"
+    },
+    {
+      "from": "runner",
+      "to": "layers"
+    },
+    {
+      "from": "sched",
+      "to": "radix",
+      "color": "green",
+      "dashed": true,
+      "label": "前缀"
+    },
+    {
+      "from": "runner",
+      "to": "pool",
+      "color": "blue",
+      "dashed": true,
+      "label": "KV"
+    },
+    {
+      "from": "sched",
+      "to": "dm"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "type": "flow",
+  "title": "客户端断连后的 abort 路径",
+  "subtitle": "HTTP 主进程发现连接消失 → abort_request → AbortReq 跨 ZMQ → 调度器回收 KV",
+  "width": 1200,
+  "stepHeight": 60,
+  "actors": [
+    {"id": "client", "label": "Client", "kind": "blue"},
+    {"id": "http", "label": "http_server", "sub": "StreamingResponse"},
+    {"id": "tm", "label": "TokenizerManager", "sub": "主进程"},
+    {"id": "sched", "label": "Scheduler", "kind": "green", "sub": "子进程"}
+  ],
+  "steps": [
+    {"from": "client", "to": "http", "label": "断开连接", "note": "读到第 3 帧就关"},
+    {"from": "http", "to": "tm", "label": "is_disconnected()", "note": "等待超时后检查"},
+    {"from": "tm", "to": "tm", "label": "abort_request(rid)", "note": "state.finished = True"},
+    {"from": "tm", "to": "sched", "label": "AbortReq(rid)", "note": "ZMQ PUSH"},
+    {"from": "sched", "to": "sched", "label": "request_finish(FINISH_ABORT)", "note": "abort_request()"},
+    {"from": "sched", "to": "tm", "label": "AbortReq 回显", "color": "dim", "note": "send_abort_output"},
+    {"from": "tm", "to": "http", "label": "generator 结束", "color": "blue", "dashed": true, "note": "ValueError 被吞掉"}
+  ]
+}

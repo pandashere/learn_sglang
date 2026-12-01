@@ -1,0 +1,26 @@
+{
+  "type": "arch",
+  "title": "KV 内存池的三层布局",
+  "subtitle": "请求表存 slot 号；分配器管 page 空闲表；K/V 缓冲每层一份，T = size + page_size",
+  "width": 1240,
+  "rows": [
+    {"label": "allocator", "nodes": [
+      {"id": "freepages", "label": "free_pages: page id (int64)"},
+      {"id": "ocl", "label": "out_cache_loc", "kind": "accent"}
+    ]},
+    {"label": "index", "nodes": [
+      {"id": "reqtab", "label": "req_to_token[rows][pos]", "mono": true},
+      {"id": "row", "label": "一行 = 一个请求", "kind": "ghost"}
+    ]},
+    {"label": "kv pool (per layer)", "nodes": [
+      {"id": "kbuf", "label": "k_buffer[L] (T, H, D)", "kind": "green"},
+      {"id": "vbuf", "label": "v_buffer[L] (T, H, D_v)", "kind": "green"}
+    ]}
+  ],
+  "links": [
+    {"from": "freepages", "to": "ocl", "label": "alloc()"},
+    {"from": "ocl", "to": "reqtab", "label": "write 进 row", "color": "blue"},
+    {"from": "ocl", "to": "vbuf", "label": "loc 就是行号", "color": "green"},
+    {"from": "reqtab", "to": "kbuf", "label": "attention 按行读", "color": "dim", "dashed": true}
+  ]
+}

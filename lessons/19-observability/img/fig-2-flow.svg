@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1020" viewBox="0 0 1280 1020" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif">
+<title>一次请求的时间切片：每个时间戳落到哪个指标</title>
+<rect x="0" y="0" width="1280" height="1020" rx="12" fill="#0e1118"/>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff7a3c"/></marker>
+<marker id="arrow-dim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#97a3b4"/></marker>
+<marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker>
+</defs>
+<text x="28" y="40" font-size="20" font-weight="650" fill="#e4e9f1">一次请求的时间切片：每个时间戳落到哪个指标</text>
+<text x="28" y="64" font-size="12.5" fill="#97a3b4">TTFT 只覆盖到首 token；TPOT 用 (E2E − TTFT)/(n−1)；ITL 是相邻 token 的间隔</text>
+<line x1="28" y1="78" x2="1252" y2="78" stroke="#2a3548" stroke-width="1"/>
+<line x1="108.0" y1="158" x2="108.0" y2="980" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="374.0" y1="158" x2="374.0" y2="980" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="640.0" y1="158" x2="640.0" y2="980" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="906.0" y1="158" x2="906.0" y2="980" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<line x1="1172.0" y1="158" x2="1172.0" y2="980" stroke="#2a3548" stroke-width="1" stroke-dasharray="3 6"/>
+<rect x="56.0" y="96" width="104" height="54" rx="9" fill="#0f2233" stroke="#58a6ff" stroke-width="1.2"/><text x="108.0" y="123.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#9ecbff" text-anchor="middle" dominant-baseline="central">Client</text>
+<rect x="306.0" y="96" width="136.0" height="54" rx="9" fill="#2a1a12" stroke="#ff7a3c" stroke-width="1.2"/><text x="374.0" y="117.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#ffb86b" text-anchor="middle" dominant-baseline="central">TokenizerManager</text><text x="374.0" y="133.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle" dominant-baseline="central">APIServerReqTimeStats</text>
+<rect x="588.0" y="96" width="104" height="54" rx="9" fill="#12271a" stroke="#3fb950" stroke-width="1.2"/><text x="640.0" y="117.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#8ee6a8" text-anchor="middle" dominant-baseline="central">Scheduler</text><text x="640.0" y="133.0" font-size="10" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d" text-anchor="middle" dominant-baseline="central">SchedulerReqTimeStats</text>
+<rect x="854.0" y="96" width="104" height="54" rx="9" fill="#2a2410" stroke="#d29922" stroke-width="1.2"/><text x="906.0" y="123.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#f0d477" text-anchor="middle" dominant-baseline="central">TP Worker</text>
+<rect x="1104.0" y="96" width="136.0" height="54" rx="9" fill="#221530" stroke="#bc8cff" stroke-width="1.2"/><text x="1172.0" y="123.0" font-size="12.5" font-family="-apple-system, 'Segoe UI', system-ui, 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="650" fill="#ddb6ff" text-anchor="middle" dominant-baseline="central">MetricsCollector</text>
+<line x1="116.0" y1="182" x2="366.0" y2="182" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="200.95" y="157" width="80.10000000000001" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="241.0" y="166.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">t0 arrival</text>
+<line x1="116.0" y1="182" x2="366.0" y2="182" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="14.20s" begin="0.0s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="116.0" y="203" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">created_time = t0</text>
+<path d="M374.0,230 C430.0,212 430.0,256 374.0,244" fill="none" stroke="#ff7a3c" stroke-width="1.6" marker-end="url(#arrow)" opacity="0.9"/>
+<text x="438.0" y="234" font-size="11.5" fill="#e4e9f1">t1 tokenize done</text>
+<text x="382.0" y="259" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">tokenize_finish_time</text>
+<line x1="382.0" y1="294" x2="632.0" y2="294" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="463.845" y="269" width="86.31" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="507.0" y="278.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">t2 dispatch</text>
+<line x1="382.0" y1="294" x2="632.0" y2="294" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="14.20s" begin="1.8s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="382.0" y="315" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">api_server_dispatch_finish_time</text>
+<path d="M640.0,342 C696.0,324 696.0,368 640.0,356" fill="none" stroke="#ff7a3c" stroke-width="1.6" marker-end="url(#arrow)" opacity="0.9"/>
+<text x="704.0" y="346" font-size="11.5" fill="#e4e9f1">t3 wait_queue_entry</text>
+<text x="648.0" y="371" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">排队时长 = t4 − t3</text>
+<line x1="648.0" y1="406" x2="898.0" y2="406" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="714.3199999999999" y="381" width="117.36000000000004" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="773.0" y="390.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">t4 forward_entry</text>
+<line x1="648.0" y1="406" x2="898.0" y2="406" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="14.20s" begin="3.6s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="648.0" y="427" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">ScheduleBatch 执行</text>
+<line x1="898.0" y1="462" x2="648.0" y2="462" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="705.005" y="437" width="135.99000000000007" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="773.0" y="446.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">t5 prefill_finished</text>
+<line x1="898.0" y1="462" x2="648.0" y2="462" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="14.20s" begin="4.5s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="914.0" y="483" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">prefill_latency = t5 − t4</text>
+<line x1="632.0" y1="518" x2="382.0" y2="518" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="454.53" y="493" width="104.94000000000003" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="507.0" y="502.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">t6 first token</text>
+<line x1="632.0" y1="518" x2="382.0" y2="518" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="14.20s" begin="5.4s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="648.0" y="539" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">TTFT = t6 − t0</text>
+<line x1="382.0" y1="574" x2="1164.0" y2="574" stroke="#3fb950" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="720.53" y="549" width="104.94000000000003" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="773.0" y="558.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">observe_ttft()</text>
+<line x1="382.0" y1="574" x2="1164.0" y2="574" stroke="#3fb950" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="14.20s" begin="6.3s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="382.0" y="595" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">sglang:time_to_first_token_seconds</text>
+<line x1="648.0" y1="630" x2="898.0" y2="630" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="705.005" y="605" width="135.99000000000007" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="773.0" y="614.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">t7..t8 decode steps</text>
+<line x1="648.0" y1="630" x2="898.0" y2="630" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="14.20s" begin="7.2s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="648.0" y="651" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">每步 1 token</text>
+<line x1="898.0" y1="686" x2="382.0" y2="686" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" stroke-dasharray="6 5" marker-end="url(#arrow)"/>
+<rect x="591.555" y="661" width="96.89000000000001" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="640.0" y="670.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">t8 每个 chunk</text>
+<line x1="898.0" y1="686" x2="382.0" y2="686" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="14.20s" begin="8.1s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="914.0" y="707" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">ITL = 本 chunk 时间 − last_time</text>
+<line x1="382.0" y1="742" x2="1164.0" y2="742" stroke="#3fb950" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="723.635" y="717" width="98.73000000000002" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="773.0" y="726.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">observe_itl()</text>
+<line x1="382.0" y1="742" x2="1164.0" y2="742" stroke="#3fb950" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="14.20s" begin="9.0s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="382.0" y="763" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">sglang:inter_token_latency_seconds</text>
+<line x1="632.0" y1="798" x2="382.0" y2="798" stroke="#ff7a3c" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="429.68999999999994" y="773" width="154.6200000000001" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="507.0" y="782.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">t9 last token / finish</text>
+<line x1="632.0" y1="798" x2="382.0" y2="798" stroke="#ff7a3c" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="14.20s" begin="9.9s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="648.0" y="819" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">finished_time = t9</text>
+<line x1="382.0" y1="854" x2="1164.0" y2="854" stroke="#3fb950" stroke-width="1.6" opacity="0.9" marker-end="url(#arrow)"/>
+<rect x="670.8499999999999" y="829" width="204.30000000000015" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="773.0" y="838.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">observe_one_finished_request()</text>
+<line x1="382.0" y1="854" x2="1164.0" y2="854" stroke="#3fb950" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="14.20s" begin="10.8s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="382.0" y="875" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">E2E = t9 − t0；TPOT = (t9 − t6)/(n−1)</text>
+<line x1="1164.0" y1="910" x2="116.0" y2="910" stroke="#58a6ff" stroke-width="1.6" opacity="0.9" stroke-dasharray="6 5" marker-end="url(#arrow-blue)"/>
+<rect x="584.425" y="885" width="111.15000000000003" height="19" rx="9" fill="#1a2130" stroke="#2a3548" stroke-width="1"/><text x="640.0" y="894.5" font-size="11.5" fill="#e4e9f1" text-anchor="middle" dominant-baseline="central">/metrics scrape</text>
+<line x1="1164.0" y1="910" x2="116.0" y2="910" stroke="#58a6ff" stroke-width="3.2" opacity="0" stroke-linecap="round"><animate attributeName="opacity" dur="14.20s" begin="11.7s" repeatCount="indefinite" keyTimes="0;0.06;0.18;1" values="0;0.32;0;0"/></line>
+<text x="1180.0" y="931" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">直方图分位数由 Prometheus 侧算</text>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="14.20s" begin="0.0s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M116.0,182 L366.0,182"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="14.20s" begin="1.8s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M382.0,294 L632.0,294"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="14.20s" begin="3.6s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M648.0,406 L898.0,406"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="14.20s" begin="4.5s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M898.0,462 L648.0,462"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="14.20s" begin="5.4s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M632.0,518 L382.0,518"/></circle>
+<circle r="4.5" fill="#3fb950" opacity="0.95"><animateMotion dur="14.20s" begin="6.3s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M382.0,574 L1164.0,574"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="14.20s" begin="7.2s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M648.0,630 L898.0,630"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="14.20s" begin="8.1s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M898.0,686 L382.0,686"/></circle>
+<circle r="4.5" fill="#3fb950" opacity="0.95"><animateMotion dur="14.20s" begin="9.0s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M382.0,742 L1164.0,742"/></circle>
+<circle r="4.5" fill="#ff7a3c" opacity="0.95"><animateMotion dur="14.20s" begin="9.9s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M632.0,798 L382.0,798"/></circle>
+<circle r="4.5" fill="#3fb950" opacity="0.95"><animateMotion dur="14.20s" begin="10.8s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M382.0,854 L1164.0,854"/></circle>
+<circle r="4.5" fill="#58a6ff" opacity="0.95"><animateMotion dur="14.20s" begin="11.7s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.18;1" calcMode="linear" path="M1164.0,910 L116.0,910"/></circle>
+<text x="40" y="1004" font-size="10.5" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" fill="#5f6b7d">每一段箭头就是一次真实的跨组件调用；圆点沿箭头移动 = 数据包。（动画每 14.2s 循环一次）</text>
+</svg>

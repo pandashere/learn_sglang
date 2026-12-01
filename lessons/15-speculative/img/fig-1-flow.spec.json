@@ -1,0 +1,29 @@
+{
+  "type": "flow",
+  "title": "一次投机 step：draft → verify → accept/reject → 回滚/续写",
+  "subtitle": "k 个草稿 token 先占 KV 槽；目标模型一次 forward 验证；只提交接受的前缀 m 个 + 1 个 bonus token",
+  "width": 1320,
+  "stepHeight": 60,
+  "actors": [
+    {"id": "sched", "label": "Scheduler", "sub": "schedule_batch.py", "kind": "green"},
+    {"id": "spec", "label": "SpecWorker", "sub": "EAGLEWorkerV2", "kind": "accent"},
+    {"id": "kv", "label": "KV allocator", "sub": "ReqKvInfo", "kind": "yellow"},
+    {"id": "draft", "label": "draft_runner", "sub": "草稿模型 / trie", "kind": "blue"},
+    {"id": "target", "label": "target_runner", "sub": "目标模型", "kind": "purple"},
+    {"id": "req", "label": "Req / 输出", "sub": "token + KV 账本", "kind": "default"}
+  ],
+  "steps": [
+    {"from": "sched", "to": "spec", "label": "ScheduleBatch(DECODE)", "note": "spec_info = EagleDraftInput"},
+    {"from": "spec", "to": "kv", "label": "alloc k 个草稿槽", "color": "yellow", "note": "allocate_spec_decode(): 只占不提交"},
+    {"from": "spec", "to": "draft", "label": "draft(): steps × topk", "color": "blue", "note": "一次前向接一次前向，产出树"},
+    {"from": "draft", "to": "spec", "label": "draft_tokens + parent_list", "color": "blue", "note": "num_draft_tokens = k"},
+    {"from": "spec", "to": "target", "label": "verify(): TARGET_VERIFY", "note": "k 个 token 一次 forward"},
+    {"from": "target", "to": "spec", "label": "logits（k 行）", "color": "purple"},
+    {"from": "spec", "to": "spec", "label": "accept / reject 采样", "note": "argmax 或拒绝采样"},
+    {"from": "spec", "to": "kv", "label": "commit m = accept_lens", "color": "yellow", "note": "拒绝的槽不 free，留待下轮覆写"},
+    {"from": "spec", "to": "req", "label": "m 个接受 + 1 bonus", "color": "green"},
+    {"from": "spec", "to": "draft", "label": "draft_extend(accepted)", "color": "blue", "note": "补齐草稿模型 KV"},
+    {"from": "spec", "to": "sched", "label": "GenerationBatchResult", "color": "green", "note": "new_seq_lens / accept_index"},
+    {"from": "sched", "to": "sched", "label": "下一步调度", "note": "batch.spec_info = next_draft_input"}
+  ]
+}
